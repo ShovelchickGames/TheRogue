@@ -1,6 +1,6 @@
 <div align="center">
 
-  <img src=".github/repo/logo/GameTitleHere.png" alt="The Rogue">
+  <img src=".github/repo/logo/TheRogue.png" alt="The Rogue">
 
   <br/>
 
