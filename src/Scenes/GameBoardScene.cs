@@ -359,7 +359,18 @@ internal sealed class GameBoardScene : IScene
 
         Text(Message(), new Vector2(_settings.DesignWidth / 2, Layout.MessageY), Style.MessageTextSize, colors.Text);
         if (PlayersMove && _animation is null)
-            DrawButton(Layout.EndTurnButton.Bounds, _settings.Text.EndTurn);
+        {
+            Rectangle end = Layout.EndTurnButton.Bounds;
+            DrawButton(end, _settings.Text.EndTurn);
+            if (end.Contains(_pointer))
+            {
+                // The button's label is only an arrow, so it says what it does while the pointer rests on it.
+                string tip = _settings.Text.EndTurnTip;
+                float width = _font.Width(tip, Style.Button.TextSize);
+                Text(tip, new Vector2(end.X - Style.Button.TextMargin - width / 2, end.Center.Y),
+                    Style.Button.TextSize, colors.Text);
+            }
+        }
         DrawDragged();
         _animation?.Draw(_sprites, _pixel);
         if (_match.Winner is { } winner)

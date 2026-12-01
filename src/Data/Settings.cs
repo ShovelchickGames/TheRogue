@@ -498,7 +498,7 @@ internal sealed record CardColors(
 /// <param name="SidePanelX">The left of the portraits' column.</param>
 /// <param name="SidePanelWidth">The width of that column.</param>
 /// <param name="PortraitSize">The width and height of a portrait.</param>
-/// <param name="EndTurnButton">The End Turn button.</param>
+/// <param name="EndTurnButton">The End Turn button, which only needs room for its label.</param>
 /// <param name="PlayAgainButton">The Play Again button.</param>
 internal sealed record BoardLayout(
     int SlotWidth,
@@ -545,6 +545,7 @@ internal sealed record BoardTiming(float OpponentActionSeconds, float AttackSeco
 /// <param name="Deck">Cards left in a deck.</param>
 /// <param name="Discard">Cards in a discard pile.</param>
 /// <param name="EndTurn">The End Turn button.</param>
+/// <param name="EndTurnTip">What the End Turn button says when the pointer rests on it.</param>
 /// <param name="PlayAgain">The Play Again button.</param>
 /// <param name="NextBattle">The button after a win with another opponent waiting.</param>
 /// <param name="YourTurn">The prompt on the player's turn.</param>
@@ -579,6 +580,7 @@ internal sealed record BoardText(
     string Deck,
     string Discard,
     string EndTurn,
+    string EndTurnTip,
     string PlayAgain,
     string NextBattle,
     string YourTurn,

@@ -15,6 +15,7 @@ A running, human-readable story of how the game gets built: what we decided, wha
 | 007 | 2026-12-01 | [A livelier hand](007-a-livelier-hand.md) | The opponent's hand goes, cards peek and rise, and a dragged card floats. |
 | 008 | 2026-12-01 | [Colored cards](008-colored-cards.md) | Cards get a color, and the Rats are drawn on the Purple frame. |
 | 009 | 2026-12-01 | [Tamora the rogue](009-tamora.md) | Tamora gains an actor record, portrait, and two full-body views. |
+| 010 | 2026-12-01 | [A smaller End Turn button](010-a-smaller-end-turn-button.md) | A ">" button frees room for bigger card slots. |
 
 > Add a new row at the bottom of this table whenever you add a chapter.
 
