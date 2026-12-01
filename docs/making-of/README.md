@@ -16,6 +16,7 @@ A running, human-readable story of how the game gets built: what we decided, wha
 | 008 | 2026-12-01 | [Colored cards](008-colored-cards.md) | Cards get a color, and the Rats are drawn on the Purple frame. |
 | 009 | 2026-12-01 | [Tamora the rogue](009-tamora.md) | Tamora gains an actor record, portrait, and two full-body views. |
 | 010 | 2026-12-01 | [A smaller End Turn button](010-a-smaller-end-turn-button.md) | A ">" button frees room for bigger card slots. |
+| 011 | 2026-12-01 | [Mobs own their cards](011-mobs-own-their-cards.md) | Mobs hold their own cards in their files, and the Zombies become Purple. |
 
 > Add a new row at the bottom of this table whenever you add a chapter.
 

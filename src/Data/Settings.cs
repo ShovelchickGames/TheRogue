@@ -128,13 +128,15 @@ internal sealed record SideSettings(string Character, string Portrait, string? D
 /// <param name="Biography">The longer story, if there is one.</param>
 /// <param name="Behavior">How it plays as the computer opponent. Required for the opponent.</param>
 /// <param name="Deck">Its deck, unless Match.json names a deck file for it. An actor not in a match keeps one too.</param>
+/// <param name="Cards">The cards this mob owns. They join the library with the cards of the sets.</param>
 internal sealed record CharacterData(
     string Name,
     string Description,
     string? Title = null,
     string? Biography = null,
     OpponentBehavior? Behavior = null,
-    DeckEntry[]? Deck = null);
+    DeckEntry[]? Deck = null,
+    CardDefinition[]? Cards = null);
 
 /// <summary>AppData/Game/Fonts/UiFont.json, written by tools/make-ui-font.ps1.</summary>
 /// <param name="Atlases">One font image for each size.</param>

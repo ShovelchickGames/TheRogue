@@ -324,6 +324,34 @@ public class MatchTests
         }
     }
 
+    /// <summary>A mob's own cards join the library, and an id repeated in a set and a mob is rejected.</summary>
+    [Fact]
+    public void MobCardsJoinTheLibraryAndRepeatedIdsAreRejected()
+    {
+        string root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            string sets = Directory.CreateDirectory(Path.Combine(root, "Set")).FullName;
+            string mob = Directory.CreateDirectory(Path.Combine(root, "Mob", "Imps")).FullName;
+            File.WriteAllText(Path.Combine(sets, "One.json"),
+                """{ "cards": [ { "id": "a", "name": "N", "cost": 1, "defense": 1 } ] }""");
+            static string Imps(string id) => $$"""
+                { "name": "Imps", "description": "d",
+                  "cards": [ { "id": "{{id}}", "name": "I", "cost": 1, "defense": 1, "color": "Purple" } ] }
+                """;
+            File.WriteAllText(Path.Combine(mob, "Imps.json"), Imps("imp"));
+            using var data = new GameData(root);
+
+            Assert.Equal(["a", "imp"], data.LoadSets().Cards.Select(card => card.Id).Order());
+            File.WriteAllText(Path.Combine(mob, "Imps.json"), Imps("a"));
+            Assert.Throws<InvalidDataException>(() => data.LoadSets());
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     /// <summary>A deck may not hold more copies of a card than the rules allow.</summary>
     [Fact]
     public void TooManyCopiesAreRejected()
@@ -345,13 +373,13 @@ public class MatchTests
         Assert.Equal(100, set.Cards.Select(card => card.Name).Distinct().Count());
         Assert.All(set.Cards, card => card.Validate("Set"));
 
-        // The set lists its groups in order: rats, zombies, wizard, knight.
+        // The library lists the set (wizard, knight), then each mob's own cards in folder order (rats, zombies).
         (string Character, int Skip, int Take)[] groups =
         [
-            ("Mob/Rats/Rats.json", 0, 10),
-            ("Mob/Zombies/Zombies.json", 10, 10),
-            ("Actor/Mordenhalden/Mordenhalden.json", 20, 40),
-            ("Actor/SirRoderick/SirRoderick.json", 60, 40),
+            ("Actor/Mordenhalden/Mordenhalden.json", 0, 40),
+            ("Actor/SirRoderick/SirRoderick.json", 40, 40),
+            ("Mob/Rats/Rats.json", 80, 10),
+            ("Mob/Zombies/Zombies.json", 90, 10),
         ];
         foreach ((string character, int skip, int take) in groups)
         {

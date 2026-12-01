@@ -74,18 +74,20 @@ internal sealed class GameData(string root) : IDisposable
         return $"{path}{line} is not valid.\n{reason}";
     }
 
-    /// <summary>Reads every set in the Set folder as one library, so a new set only needs its file.</summary>
-    /// <returns>The cards of all the sets.</returns>
+    /// <summary>
+    /// Reads every set in the Set folder and the cards each mob owns as one library, so a new set or mob only
+    /// needs its file.
+    /// </summary>
+    /// <returns>The cards of all the sets and mobs.</returns>
     /// <exception cref="InvalidDataException">
-    /// There are no sets, or two cards share an id.
+    /// There are no cards, or two cards share an id.
     /// </exception>
     public CardSet LoadSets()
     {
         Dictionary<string, (CardDefinition Card, string File)> cards = [];
-        foreach (string path in Directory.GetFiles(Path.Combine(root, "Set"), "*.json").Order(StringComparer.Ordinal))
+        void Add(string file, IEnumerable<CardDefinition> found)
         {
-            string file = $"Set/{Path.GetFileName(path)}";
-            foreach (CardDefinition card in Load<CardSet>(file).Cards)
+            foreach (CardDefinition card in found)
             {
                 if (!cards.TryAdd(card.Id, (card, file)))
                 {
@@ -95,9 +97,28 @@ internal sealed class GameData(string root) : IDisposable
             }
         }
 
+        string sets = Path.Combine(root, "Set");
+        foreach (string path in Directory.Exists(sets)
+            ? Directory.GetFiles(sets, "*.json").Order(StringComparer.Ordinal).AsEnumerable() : Array.Empty<string>())
+        {
+            string file = $"Set/{Path.GetFileName(path)}";
+            Add(file, Load<CardSet>(file).Cards);
+        }
+
+        // A mob's own cards: Mob/<Name>/<Name>.json with a "cards" list.
+        string mobs = Path.Combine(root, "Mob");
+        foreach (string folder in Directory.Exists(mobs)
+            ? Directory.GetDirectories(mobs).Order(StringComparer.Ordinal).AsEnumerable() : Array.Empty<string>())
+        {
+            string name = Path.GetFileName(folder);
+            string file = $"Mob/{name}/{name}.json";
+            if (File.Exists(Path.Combine(root, file)) && Load<CharacterData>(file).Cards is { } owned)
+                Add(file, owned);
+        }
+
         return cards.Count > 0
             ? new CardSet([.. cards.Values.Select(entry => entry.Card)])
-            : throw new InvalidDataException($"{Path.Combine(root, "Set")} has no cards.");
+            : throw new InvalidDataException($"{root} has no cards in Set or Mob.");
     }
 
     /// <summary>Reads one side's deck from the cards in all the sets, and checks it against the rules.</summary>

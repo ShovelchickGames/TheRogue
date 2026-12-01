@@ -87,6 +87,7 @@ The game is defined by [`src/AppData/`](src/AppData/README.md); the source code 
 - Folders are PascalCase.
 - JSON property names are camelCase. Colours are `#RRGGBB`, times are in seconds and names ending in `Fraction` are parts of 1.
 - A character or mob folder holds a data file with the folder's name (`Mob/Rats/Rats.json`) and images named `<Name>-<View>.png` (`SirRoderick-Portrait.png`; views so far are `Portrait`, `FrontView` and `SideView`).
+- A mob owns its cards: they are listed under `cards` in its own data file, next to its `deck` (`Mob/Rats/Rats.json`). They join the library with the sets in `Set/`, and a card id must be unique across all of them. Sets in `Set/` are for cards that no one mob owns.
 - Data files are PascalCase, named after the screen or thing they describe (`Game.json`, `TitleScreen.json`, `TitleScreenArt.json`, `SirRoderick.json`). Match the case exactly in code, because macOS and Linux file systems can be case-sensitive.
 - The hero of *The Knight* is Sir Roderick. Always spell it "Sir Roderick".
 - Mordenhalden's former apprentice is spelled "Shagobeth".
