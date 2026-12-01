@@ -15,6 +15,11 @@ internal readonly record struct SceneInput(bool SkipPressed, Point Pointer, bool
 /// <summary>One screen of the game. The scene owns the graphics resources it creates.</summary>
 internal interface IScene : IDisposable
 {
+    /// <summary>
+    /// True if the player may resize the window on this scene. The others show in the fixed starting window.
+    /// </summary>
+    bool ResizableWindow => false;
+
     /// <summary>Advances the scene.</summary>
     /// <param name="elapsed">Time since the previous update.</param>
     /// <param name="input">What the player did since the previous update.</param>

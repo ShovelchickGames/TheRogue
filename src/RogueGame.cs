@@ -27,30 +27,40 @@ public class RogueGame : Game
     {
         // Found here rather than in the field, so that SDL is already running if an error box is needed.
         _data = new GameData(AppDataFolder.Locate());
-        _settings = _data.Load<GameSettings>("Game.json");
-        _input = _data.Load<InputSettings>("Input.json");
+        _settings = _data.Load<GameSettings>("Game/Game.json");
+        _input = _data.Load<InputSettings>("Game/Input.json");
         _graphics = new GraphicsDeviceManager(this)
         {
-            PreferredBackBufferWidth = _settings.WindowWidth,
-            PreferredBackBufferHeight = _settings.WindowHeight,
+            PreferredBackBufferWidth = _settings.StartWindowWidth,
+            PreferredBackBufferHeight = _settings.StartWindowHeight,
         };
         Content.RootDirectory = "Content";
         IsMouseVisible = true;
         Window.Title = _settings.WindowTitle;
-        Window.AllowUserResizing = true;
+        Window.AllowUserResizing = false;
     }
 
-    /// <inheritdoc/>
-    protected override void Initialize()
+    /// <summary>
+    /// Gives the window to the player when play begins: its playing size, resizable, down to a smallest size.
+    /// The board is the last screen, so nothing goes back from there to the fixed window.
+    /// </summary>
+    private void OpenResizableWindow()
     {
+        Window.AllowUserResizing = true;
+        _graphics.PreferredBackBufferWidth = _settings.WindowWidth;
+        _graphics.PreferredBackBufferHeight = _settings.WindowHeight;
+        _graphics.ApplyChanges();
+        // After the resize, so the smallest size never applies to the narrower fixed window.
         WindowLimits.SetMinimumSize(Window.Handle, _settings.MinWindowWidth, _settings.MinWindowHeight);
-        base.Initialize();
     }
 
     /// <inheritdoc/>
     protected override void LoadContent()
     {
-        _scene = new StudioIntroScene(GraphicsDevice, _data);
+        FlowSettings flow = _data.Load<FlowSettings>("Game/Flow.json").Validate("Game/Flow.json");
+        _scene = new SceneFlow(GraphicsDevice, _data, flow).Start();
+        if (_scene.ResizableWindow)
+            OpenResizableWindow();
     }
 
     /// <inheritdoc/>
@@ -84,6 +94,9 @@ public class RogueGame : Game
                 new SceneInput(skipDown && !_skipWasDown, mouse.Position, clickDown && !_clickWasDown, clickDown));
             if (next != scene)
             {
+                if (next.ResizableWindow && !scene.ResizableWindow)
+                    OpenResizableWindow();
+
                 scene.Dispose();
                 _scene = next;
             }

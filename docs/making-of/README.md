@@ -8,6 +8,11 @@ A running, human-readable story of how the game gets built: what we decided, wha
 | --- | --- | --- | --- |
 | 001 | 2026-12-01 | [Setting up from The Wizard](001-setup.md) | The Wizard's engine and content come across under the new name. |
 | 002 | 2026-12-01 | [Smaller portraits in the pack](002-smaller-portraits.md) | Publishing shrinks the portraits to 512 pixels, taking about 46 MB off the pack. |
+| 003 | 2026-12-01 | [A fixed window for the intros and title](003-fixed-title-window.md) | The intros and title screen show in a 1000×700 window that cannot be resized. |
+| 004 | 2026-12-01 | [More of the game in AppData](004-more-of-the-game-in-appdata.md) | Screen order, more rules, the campaign and effect tuning move into data. |
+| 005 | 2026-12-01 | [A Game folder in AppData](005-a-game-folder.md) | The files that set up the game as a whole move into `AppData/Game/`. |
+| 006 | 2026-12-01 | [A dark board with off-white cards](006-dark-board.md) | The board and card colours trade places. |
+| 007 | 2026-12-01 | [A livelier hand](007-a-livelier-hand.md) | The opponent's hand goes, cards peek and rise, and a dragged card floats. |
 
 > Add a new row at the bottom of this table whenever you add a chapter.
 

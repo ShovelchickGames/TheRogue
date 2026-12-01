@@ -23,7 +23,7 @@ catch (Exception error) when (error is IOException or JsonException or InvalidDa
 
 namespace PakImages
 {
-    /// <summary>AppData/Pak.json</summary>
+    /// <summary>AppData/Game/Pak.json</summary>
     /// <param name="Resize">The images to shrink as they are packed.</param>
     internal sealed record PakSettings(ResizeRule[] Resize);
 

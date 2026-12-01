@@ -3,7 +3,7 @@
   "fadeSeconds": 1,
   "fadeColor": "#FFFFFF",
   "ident": {
-    "wordmarkImage": "SGIntro/ShovelchickGames.png",
+    "wordmarkImage": "Game/SGIntro/ShovelchickGames.png",
     "wordmarkOffset": 14,
     "inkColor": "#000000",
     "backgroundColor": "#FFFFFF",

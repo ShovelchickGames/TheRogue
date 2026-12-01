@@ -65,7 +65,67 @@ internal sealed record GameRules(
     FirstSide FirstSide,
     bool FirstSideDrawsOnFirstTurn,
     bool NewCardsCanAttack,
-    bool DamageCarriesOver);
+    bool DamageCarriesOver,
+    SpellTarget DamageSpellsTarget,
+    SpellTarget BonusSpellsTarget,
+    bool ExcessDamageHitsPlayer,
+    ManaRefill ManaRefills,
+    BonusDuration DefenseBonusLasts,
+    bool EmptyDeckLoses);
+
+/// <summary>Whose creatures a kind of spell is cast on.</summary>
+internal enum SpellTarget
+{
+    /// <summary>The other side's.</summary>
+    Enemy,
+    /// <summary>The caster's.</summary>
+    Own
+}
+
+/// <summary>When mana spent in a turn shows in the well again.</summary>
+internal enum ManaRefill
+{
+    /// <summary>As the turn ends.</summary>
+    TurnEnd,
+    /// <summary>As that side's next turn starts.</summary>
+    TurnStart
+}
+
+/// <summary>How long a defense bonus lasts.</summary>
+internal enum BonusDuration
+{
+    /// <summary>Until the card's side starts its next turn.</summary>
+    UntilNextTurn,
+    /// <summary>As long as the card stays on the board.</summary>
+    Permanent
+}
+
+/// <summary>What comes after a battle.</summary>
+internal enum CampaignStep
+{
+    /// <summary>The next opponent.</summary>
+    Next,
+    /// <summary>The same opponent again.</summary>
+    Repeat,
+    /// <summary>The first opponent.</summary>
+    Restart
+}
+
+/// <summary>How the battles follow one another: "campaign" in Match.json.</summary>
+/// <param name="AfterWin">After the player beats an opponent that is not the last.</param>
+/// <param name="AfterLoss">After the player loses.</param>
+/// <param name="AfterFinalWin">After the player beats the last opponent.</param>
+internal sealed record CampaignRules(CampaignStep AfterWin, CampaignStep AfterLoss, CampaignStep AfterFinalWin)
+{
+    /// <summary>Checks that nothing asks for an opponent past the last.</summary>
+    /// <param name="file">The file named in the error.</param>
+    /// <returns>These rules.</returns>
+    /// <exception cref="InvalidDataException">A loss or the final win asks for the next opponent.</exception>
+    public CampaignRules Validate(string file) =>
+        AfterLoss != CampaignStep.Next && AfterFinalWin != CampaignStep.Next
+            ? this
+            : throw new InvalidDataException($"{file}: \"afterLoss\" and \"afterFinalWin\" must be Repeat or Restart.");
+}
 
 /// <summary>One kind of card.</summary>
 /// <param name="Id">The name deck files use for the card.</param>

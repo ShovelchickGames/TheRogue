@@ -8,11 +8,11 @@ using TheRogue.Data;
 
 namespace TheRogue.Scenes;
 
-/// <summary>Plays the studio intro and fades out before the Dungine splash.</summary>
+/// <summary>Plays the studio intro and fades out before the next screen.</summary>
 internal sealed class StudioIntroScene : IScene
 {
     private readonly GraphicsDevice _device;
-    private readonly GameData _data;
+    private readonly Func<IScene> _next;
     private readonly StudioIntroSettings _settings;
     private readonly ShovelchickIntro _intro;
     private readonly SpriteBatch _sprites;
@@ -22,11 +22,12 @@ internal sealed class StudioIntroScene : IScene
     /// <summary>Loads the intro.</summary>
     /// <param name="device">The graphics device to draw with.</param>
     /// <param name="data">The loader for the AppData files.</param>
-    public StudioIntroScene(GraphicsDevice device, GameData data)
+    /// <param name="next">Makes the screen that follows.</param>
+    public StudioIntroScene(GraphicsDevice device, GameData data, Func<IScene> next)
     {
         _device = device;
-        _data = data;
-        _settings = data.Load<StudioIntroSettings>("SGIntro/SGIntro.json");
+        _next = next;
+        _settings = data.Load<StudioIntroSettings>("Game/SGIntro/SGIntro.json");
         _intro = new ShovelchickIntro(device,
             data.LoadTexture(device, _settings.Ident.WordmarkImage), _settings.Ident);
         _sprites = new SpriteBatch(device);
@@ -47,7 +48,7 @@ internal sealed class StudioIntroScene : IScene
         _intro.Advance(elapsed);
 
         return input.SkipPressed || input.Clicked || _time > FadeStart + FadeDuration
-            ? DungineIntroScene.Start(_device, _data)
+            ? _next()
             : this;
     }
 

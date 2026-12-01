@@ -31,6 +31,11 @@ internal sealed class GameBoardScene : IScene
     private OpponentBehavior _behavior;
     private Match _match;
     private int? _dragged;
+    // For each card in the player's hand, how far it has risen from half shown (0) to whole (1).
+    private readonly List<float> _raise = [];
+    private int? _hovered;
+    // How long the card now being dragged has been in the air.
+    private float _afloat;
     private Point _grab;
     private Point _pointer;
     // For each slot, how far its sleep icon has faded in, and how long it has been showing.
@@ -61,7 +66,7 @@ internal sealed class GameBoardScene : IScene
         _rounded = new RoundedShapes(device);
 
         _setup = data.Load<MatchSettings>("Match.json");
-        _campaign = new Campaign(_setup.Opponents.Length);
+        _campaign = new Campaign(_setup.Opponents.Length, _setup.Campaign.Validate("Match.json"));
         StartMatch();
     }
 
@@ -83,6 +88,8 @@ internal sealed class GameBoardScene : IScene
         _behavior = _data.LoadBehavior(opponent);
         _match = new Match(rules, _data.LoadDeck(_setup.Player, rules), _data.LoadDeck(opponent, rules), _random);
         _sleepers.Clear();
+        _raise.Clear();
+        _hovered = null;
         _animation = null;
         _struck = null;
         _dragged = null;
@@ -102,10 +109,15 @@ internal sealed class GameBoardScene : IScene
     private bool PlayersMove => _match is { Current: Side.Player, Phase: TurnPhase.Play };
 
     /// <inheritdoc/>
+    public bool ResizableWindow => true;
+
+    /// <inheritdoc/>
     public IScene Update(TimeSpan elapsed, SceneInput input)
     {
         _pointer = ToDesign(input.Pointer);
         FadeSleepers((float)elapsed.TotalSeconds);
+        RaiseHand((float)elapsed.TotalSeconds);
+        _afloat = _dragged is null ? 0 : _afloat + (float)elapsed.TotalSeconds;
         // Play waits while a spell is on its way, so the board does not move under it.
         if (_animation is { } animation)
         {
@@ -166,6 +178,7 @@ internal sealed class GameBoardScene : IScene
         if (_match.CanCast(i))
         {
             _dragged = i;
+            _afloat = 0;
             _grab = _pointer - HandBounds(i, player.Hand.Count).Location;
         }
         else
@@ -205,14 +218,22 @@ internal sealed class GameBoardScene : IScene
         int defense = _match[target].DefenseAt(slot);
 
         _match.Cast(hand, slot);
+        // The cards after the one that left keep their own heights.
+        if (caster == Side.Player && hand < _raise.Count)
+        {
+            _raise.RemoveAt(hand);
+            _hovered = null;
+        }
+
         _spell = _match.LastSpell;
         if (card.Effect is { } file && targetCard is not null)
         {
-            Rectangle from = caster == Side.Player
-                ? HandBounds(hand, count)
-                : RowBounds(hand, count, Layout.OpponentHandY, Layout.OpponentCardWidth, Layout.OpponentCardHeight);
-            SpellEffect effect = _data.Load<SpellEffect>(file);
-            _animation = new SpellAnimation(effect, from.Center.ToVector2(), SlotBounds(target, slot).Center.ToVector2(),
+            // The opponent's hand is not shown, so their spells leave from one place.
+            Point from = caster == Side.Player
+                ? RaisedBounds(hand, count).Center
+                : new Point(Layout.OpponentCastX, Layout.OpponentCastY);
+            SpellEffect effect = _data.Load<SpellEffect>(file).Validate(file);
+            _animation = new SpellAnimation(effect, from.ToVector2(), SlotBounds(target, slot).Center.ToVector2(),
                 image => _data.LoadTexture(_device, image),
                 effect.ImpactSound is { } sound ? _data.LoadSound(sound) : null);
             _struck = (target, slot, targetCard, defense);
@@ -236,20 +257,47 @@ internal sealed class GameBoardScene : IScene
         return null;
     }
 
-    /// <summary>Finds the card in the player's hand at a point.</summary>
-    /// <param name="point">The point in design pixels.</param>
-    /// <returns>The card's position in the hand, or <see langword="null"/> if there is none there.</returns>
+    /// <summary>Finds the card in the player's hand under a point.</summary>
+    /// <param name="point">The point, in design pixels.</param>
+    /// <returns>The card's position in the hand, or null.</returns>
     private int? HandCardAt(Point point)
     {
         int count = _match[Side.Player].Hand.Count;
+        // The card already raised lies on top of its neighbours, so it keeps the pointer while it is over it.
+        if (_hovered is { } raised && raised < count && Reach(raised).Contains(point))
+            return raised;
+
         // Later cards overlap earlier ones, so look from the right.
         for (int i = count - 1; i >= 0; i--)
         {
-            if (HandBounds(i, count).Contains(point))
+            if (Reach(i).Contains(point))
                 return i;
         }
 
         return null;
+
+        // From a card's top down to the window's edge, so a rising card does not slip out from under the pointer.
+        Rectangle Reach(int index)
+        {
+            Rectangle card = HandBounds(index, count);
+            return new Rectangle(card.X, card.Y, card.Width, Math.Max(card.Height, Visible().Bottom - card.Y));
+        }
+    }
+
+    /// <summary>Raises the card under the pointer and lowers the rest.</summary>
+    /// <param name="seconds">The time since the previous update.</param>
+    private void RaiseHand(float seconds)
+    {
+        int count = _match[Side.Player].Hand.Count;
+        while (_raise.Count < count)
+            _raise.Add(0);
+        if (_raise.Count > count)
+            _raise.RemoveRange(count, _raise.Count - count);
+
+        _hovered = _dragged is null && _match.Phase != TurnPhase.Over ? HandCardAt(_pointer) : null;
+        float step = seconds / Math.Max(_settings.Timing.HandRaiseSeconds, 0.001f);
+        for (int i = 0; i < count; i++)
+            _raise[i] = Math.Clamp(_raise[i] + (i == _hovered ? step : -step), 0, 1);
     }
     /// <summary>Runs the battle and the computer's turn one visible step at a time.</summary>
     /// <param name="elapsed">Time since the previous update.</param>
@@ -280,15 +328,14 @@ internal sealed class GameBoardScene : IScene
     {
         BoardColors colors = _settings.Colors;
         Viewport view = _device.Viewport;
-        (float scale, Vector2 offset) = Fit();
-        var transform = Matrix.CreateScale(scale, scale, 1) * Matrix.CreateTranslation(offset.X, offset.Y, 0);
+        float scale = Fit().Scale;
         // Text picks its font image by the size it will really be on screen.
         _font.PixelScale = scale;
         _cardFont.PixelScale = scale;
         _rounded.PixelScale = scale;
 
         _device.Clear(colors.Background);
-        _sprites.Begin(samplerState: SamplerState.LinearClamp, transformMatrix: transform);
+        _sprites.Begin(samplerState: SamplerState.LinearClamp, transformMatrix: BoardTransform());
 
         // The halves reach the window's edges, past the board when the window is a different shape.
         Rectangle all = Visible();
@@ -302,7 +349,6 @@ internal sealed class GameBoardScene : IScene
         DrawSidePanel(Side.Player);
         DrawSlots(Side.Opponent);
         DrawSlots(Side.Player);
-        DrawOpponentHand();
         DrawHand();
         DrawSleepers();
 
@@ -377,7 +423,7 @@ internal sealed class GameBoardScene : IScene
         var picture = new Point((int)(portrait.Width * scale), (int)(portrait.Height * scale));
         _sprites.Draw(portrait, new Rectangle(frame.Center - new Point(picture.X / 2, picture.Y / 2), picture),
             Color.White);
-        bool hit = _attack is { Blocker: null } && _attack.Attacker != side;
+        bool hit = _attack is { Blocker: null } or { ExcessDamage: > 0 } && _attack.Attacker != side;
         if (hit)
             Outline(frame, colors.Hit, Style.Borders.Hit);
 
@@ -447,21 +493,17 @@ internal sealed class GameBoardScene : IScene
         }
     }
 
-    /// <summary>
-    /// Draws the player's hand, dimming the cards that cannot be cast. The card under the pointer glows
-    /// and is drawn last, so that its neighbours do not cover it.
-    /// </summary>
+    /// <summary>Draws the player's hand, the card under the pointer over the others.</summary>
     private void DrawHand()
     {
         int count = _match[Side.Player].Hand.Count;
-        int? hovered = _dragged is null && _match.Phase != TurnPhase.Over ? HandCardAt(_pointer) : null;
         for (int i = 0; i < count; i++)
         {
-            if (i != _dragged && i != hovered)
+            if (i != _dragged && i != _hovered)
                 DrawHandCard(i, HandBounds(i, count));
         }
 
-        if (hovered is { } over)
+        if (_hovered is { } over && over < count)
         {
             Glow(HandBounds(over, count), Style.Corners.Card);
             DrawHandCard(over, HandBounds(over, count));
@@ -480,15 +522,47 @@ internal sealed class GameBoardScene : IScene
             selected: _dragged == index);
     }
 
-    /// <summary>Draws the card being dragged, glowing, where the pointer holds it.</summary>
+    /// <summary>
+    /// Draws the dragged card as if it floats: lifted a little larger, bobbing and rocking, over its shadow.
+    /// </summary>
     private void DrawDragged()
     {
         if (_dragged is not { } hand)
             return;
 
+        FloatStyle style = Style.Float;
         var bounds = new Rectangle(_pointer - _grab, new Point(Layout.HandCardWidth, Layout.HandCardHeight));
+        float lift = MathHelper.SmoothStep(0, 1, _afloat / Math.Max(style.LiftSeconds, 0.001f));
+        float cycle = _afloat / Math.Max(style.PeriodSeconds, 0.001f) * MathHelper.TwoPi;
+        float bob = MathF.Sin(cycle) * style.BobPixels * lift;
+        // Rocking at half the bob's pace keeps the two from moving in step.
+        float tilt = MathHelper.ToRadians(MathF.Sin(cycle / 2) * style.TiltDegrees * lift);
+        float size = MathHelper.Lerp(1, style.Scale, lift);
+
+        // The shadow stays level and spreads and fades a little as the card rises.
+        float height = lift * (1 - bob / Math.Max(style.ShadowOffsetY, 1) / 2);
+        var shadow = new Rectangle(bounds.X, bounds.Y + (int)MathF.Round(style.ShadowOffsetY * height),
+            bounds.Width, bounds.Height);
+        for (int i = style.ShadowSpread; i >= 0; i--)
+        {
+            Rectangle layer = shadow;
+            layer.Inflate(i - style.ShadowSpread / 2, i - style.ShadowSpread / 2);
+            _rounded.Fill(_sprites, layer, Style.Corners.Card + i,
+                _settings.Colors.Shadow * (style.ShadowOpacityFraction * lift / (style.ShadowSpread + 1)));
+        }
+
+        // The card is drawn through its own transform, so that all of it turns and grows together.
+        Vector2 centre = bounds.Center.ToVector2();
+        Matrix floating = Matrix.CreateTranslation(-centre.X, -centre.Y, 0)
+            * Matrix.CreateScale(size, size, 1)
+            * Matrix.CreateRotationZ(tilt)
+            * Matrix.CreateTranslation(centre.X, centre.Y - bob, 0);
+        _sprites.End();
+        _sprites.Begin(samplerState: SamplerState.LinearClamp, transformMatrix: floating * BoardTransform());
         Glow(bounds, Style.Corners.Card);
         DrawHandCard(hand, bounds);
+        _sprites.End();
+        _sprites.Begin(samplerState: SamplerState.LinearClamp, transformMatrix: BoardTransform());
     }
 
     /// <summary>
@@ -542,7 +616,7 @@ internal sealed class GameBoardScene : IScene
 
                 // Grows past its size and settles back.
                 float grown = Math.Min(1, (loop - appear) / sleep.PopFraction);
-                size = grown + 0.35f * MathF.Sin(grown * MathF.PI);
+                size = grown + sleep.PopOvershootFraction * MathF.Sin(grown * MathF.PI);
             }
 
             Texture2D image = _data.LoadTexture(_device, piece.Image);
@@ -564,21 +638,7 @@ internal sealed class GameBoardScene : IScene
             Rectangle ring = area;
             ring.Inflate(i, i);
             float strength = glow.OpacityFraction * (1 - (i - 1f) / glow.Size);
-            _rounded.Outline(_sprites, ring, radius + i, 1, _settings.Colors.Glow * strength);
-        }
-    }
-
-    /// <summary>Draws the backs of the opponent's cards.</summary>
-    private void DrawOpponentHand()
-    {
-        int count = _match[Side.Opponent].Hand.Count;
-        for (int i = 0; i < count; i++)
-        {
-            Rectangle bounds = RowBounds(i, count, Layout.OpponentHandY,
-                Layout.OpponentCardWidth, Layout.OpponentCardHeight);
-            _rounded.Fill(_sprites, bounds, Style.Corners.CardBack, _settings.Colors.Card.Back);
-            _rounded.Outline(
-                _sprites, bounds, Style.Corners.CardBack, Style.Borders.CardBack, _settings.Colors.Card.Edge);
+            _rounded.Outline(_sprites, ring, radius + i, glow.LineWidth, _settings.Colors.Glow * strength);
         }
     }
 
@@ -613,7 +673,7 @@ internal sealed class GameBoardScene : IScene
 
         int y = bounds.Y + style.TypeTop;
         Line(Fill(spell ? text.SpellType : text.CreatureType, ("cost", card.Cost)), y, style.DetailTextSize, accent);
-        y += style.DetailLineHeight + 2;
+        y += style.DetailLineHeight + style.TypeGap;
         foreach (string row in _cardFont.Wrap(card.Name, style.NameTextSize, width, style.NameLines))
         {
             Line(row, y, style.NameTextSize, main);
@@ -627,7 +687,8 @@ internal sealed class GameBoardScene : IScene
                 ? Fill(text.DamageSummary, ("damage", card.Damage))
                 : Fill(text.BonusSummary, ("bonus", card.DefenseBonus));
             // Under the room for a two line name, so that descriptions line up from card to card.
-            y = bounds.Y + style.TypeTop + style.DetailLineHeight + 4 + style.NameLines * style.NameLineHeight;
+            y = bounds.Y + style.TypeTop + style.DetailLineHeight + style.DescriptionGap
+                + style.NameLines * style.NameLineHeight;
             foreach (string row in _cardFont.Wrap(summary, style.DetailTextSize, width, style.DescriptionLines))
             {
                 Line(row, y, style.DetailTextSize, colors.Muted);
@@ -645,10 +706,11 @@ internal sealed class GameBoardScene : IScene
 
         if (ready && !spell)
         {
-            float label = _cardFont.Width(text.Ready, style.DetailTextSize - 1);
+            int readySize = style.DetailTextSize - style.ReadySizeReduction;
+            float label = _cardFont.Width(text.Ready, readySize);
             // Sits on the bottom line, at the right.
             _cardFont.DrawLeft(_sprites, text.Ready,
-                new Vector2(bounds.Right - inset - label, bottom + 3), style.DetailTextSize - 1, colors.Ready);
+                new Vector2(bounds.Right - inset - label, bottom + style.ReadyDrop), readySize, colors.Ready);
         }
 
         void Line(string words, int top, int size, Color color) =>
@@ -700,12 +762,29 @@ internal sealed class GameBoardScene : IScene
             Layout.SlotWidth, Layout.SlotHeight);
     }
 
-    /// <summary>Locates a card in the player's hand.</summary>
-    /// <param name="index">The card's position in the hand.</param>
-    /// <param name="count">The number of cards in the hand.</param>
-    /// <returns>The card's area in design pixels.</returns>
-    private Rectangle HandBounds(int index, int count) =>
-        RowBounds(index, count, Layout.HandY, Layout.HandCardWidth, Layout.HandCardHeight);
+    /// <summary>
+    /// A card in the player's hand now: part of it showing at the window's lower edge, or on its way up.
+    /// </summary>
+    private Rectangle HandBounds(int index, int count)
+    {
+        Rectangle raised = RaisedBounds(index, count);
+        int resting = Visible().Bottom - (int)MathF.Round(Layout.HandCardHeight * Layout.HandShownFraction);
+        float up = index < _raise.Count ? MathHelper.SmoothStep(0, 1, _raise[index]) : 0;
+        raised.Y = (int)MathF.Round(MathHelper.Lerp(resting, raised.Y, up));
+        return raised;
+    }
+
+    /// <summary>Where a card in the player's hand is once fully raised.</summary>
+    private Rectangle RaisedBounds(int index, int count) => RowBounds(index, count,
+        Visible().Bottom - Layout.HandRaisedMargin - Layout.HandCardHeight,
+        Layout.HandCardWidth, Layout.HandCardHeight);
+
+    /// <summary>From design pixels to the window.</summary>
+    private Matrix BoardTransform()
+    {
+        (float scale, Vector2 offset) = Fit();
+        return Matrix.CreateScale(scale, scale, 1) * Matrix.CreateTranslation(offset.X, offset.Y, 0);
+    }
 
     // A centred row of cards that overlap once they no longer fit side by side.
     /// <summary>Locates one card in a centred row.</summary>

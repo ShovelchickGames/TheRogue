@@ -16,11 +16,12 @@ public class GameDataTests
     {
         using var data = new GameData(Root);
 
-        data.Load<GameSettings>("Game.json");
-        data.Load<InputSettings>("Input.json");
-        StudioIntroSettings intro = data.Load<StudioIntroSettings>("SGIntro/SGIntro.json");
+        data.Load<GameSettings>("Game/Game.json");
+        data.Load<InputSettings>("Game/Input.json");
+        data.Load<FlowSettings>("Game/Flow.json").Validate("Game/Flow.json");
+        StudioIntroSettings intro = data.Load<StudioIntroSettings>("Game/SGIntro/SGIntro.json");
         DungineSettings dungine = data.Load<DungineSettings>("Dungine/Dungine.json");
-        TitleSettings title = data.Load<TitleSettings>("TitleScreen/TitleScreen.json");
+        TitleSettings title = data.Load<TitleSettings>("Game/TitleScreen/TitleScreen.json");
         BoardSettings board = data.Load<BoardSettings>("GameBoard/GameBoard.json");
         FontFile font = data.Load<FontFile>(board.Font);
         MatchSettings match = data.Load<MatchSettings>("Match.json");

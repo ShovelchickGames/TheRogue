@@ -129,7 +129,8 @@ internal sealed class PlayerState
 /// <param name="Blocker">The card opposite, or <see langword="null"/> if the attack hit the other side.</param>
 /// <param name="BlockerDestroyed">True if the attack sent the blocker to the discard pile.</param>
 internal sealed record AttackResult(
-    Side Attacker, int Slot, CardDefinition Card, CardDefinition? Blocker, bool BlockerDestroyed);
+    Side Attacker, int Slot, CardDefinition Card, CardDefinition? Blocker, bool BlockerDestroyed,
+    int ExcessDamage = 0);
 
 /// <summary>A spell, as resolved.</summary>
 /// <param name="Caster">The side that cast it.</param>
@@ -213,7 +214,10 @@ internal sealed class Match
     /// <param name="handIndex">The card's position in the hand.</param>
     /// <returns>The opponent for a damaging spell; otherwise the current side.</returns>
     public Side TargetSide(int handIndex) =>
-        this[Current].Hand[handIndex] is { Type: CardType.Spell, Damage: > 0 } ? Other(Current) : Current;
+        this[Current].Hand[handIndex] is { Type: CardType.Spell } spell
+        && (spell.Damage > 0 ? Rules.DamageSpellsTarget : Rules.BonusSpellsTarget) == SpellTarget.Enemy
+            ? Other(Current)
+            : Current;
 
     /// <summary>Checks whether the current side may cast a card from its hand now.</summary>
     /// <param name="handIndex">The card's position in the hand.</param>
@@ -346,6 +350,7 @@ internal sealed class Match
 
             CardDefinition? blocker = defender.Slots[slot];
             bool destroyed = false;
+            int excess = 0;
             if (blocker is null)
             {
                 defender.Life -= card.Attack;
@@ -354,15 +359,24 @@ internal sealed class Match
             }
             else
             {
-                // The blocker takes all the damage, even any beyond what destroys it.
+                // The blocker takes the damage; the rules say whether what it cannot take goes on to its side.
+                int beyond = card.Attack - defender.DefenseAt(slot);
                 destroyed = Hit(defender, slot, card.Attack);
+                if (destroyed && Rules.ExcessDamageHitsPlayer && beyond > 0)
+                {
+                    excess = beyond;
+                    defender.Life -= excess;
+                    if (defender.Life <= 0)
+                        End(winner: Current);
+                }
             }
 
-            return new AttackResult(Current, slot, card, blocker, destroyed);
+            return new AttackResult(Current, slot, card, blocker, destroyed, excess);
         }
 
-        // Mana spent this turn returns to the well as the turn ends.
-        attacker.Mana = attacker.ManaWell;
+        // Otherwise the spent mana shows until this side's next turn fills the well.
+        if (Rules.ManaRefills == ManaRefill.TurnEnd)
+            attacker.Mana = attacker.ManaWell;
         Current = Other(Current);
         StartTurn();
         return null;
@@ -375,7 +389,8 @@ internal sealed class Match
         side.ManaWell = side.ManaWell == 0 ? Rules.ManaWellStart : side.ManaWell + Rules.ManaWellIncrease;
         side.Mana = side.ManaWell;
         Array.Clear(side.CastThisTurn);
-        EndBonuses(side);
+        if (Rules.DefenseBonusLasts == BonusDuration.UntilNextTurn)
+            EndBonuses(side);
         Phase = TurnPhase.Play;
 
         if (_turnsStarted++ == 0 && !Rules.FirstSideDrawsOnFirstTurn)
@@ -383,7 +398,7 @@ internal sealed class Match
 
         for (int i = 0; i < Rules.CardsDrawnPerTurn; i++)
         {
-            if (!side.Draw())
+            if (!side.Draw() && Rules.EmptyDeckLoses)
             {
                 LostByEmptyDeck = true;
                 End(winner: Other(Current));
@@ -392,7 +407,7 @@ internal sealed class Match
         }
     }
 
-    // Defense bonuses last until their side's next turn.
+    // Ends the bonuses of a side's creatures, where the rules say they only last until its next turn.
     /// <summary>
     /// Removes a side's defense bonuses, discarding any creature that then has less than 1 defense left.
     /// </summary>

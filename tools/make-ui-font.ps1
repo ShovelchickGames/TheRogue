@@ -1,7 +1,7 @@
-# Regenerates a text font (Windows, PowerShell 7). By default the one in src/AppData/Fonts/UiFontArt.json;
-# for the cards' font, add -ArtFile Fonts/CardFontArt.json:
+# Regenerates a text font (Windows, PowerShell 7). By default the one in src/AppData/Game/Fonts/UiFontArt.json;
+# for the cards' font, add -ArtFile Game/Fonts/CardFontArt.json:
 # one white image per size of the characters listed there, and a JSON file saying where each one is.
-param([string]$ArtFile = 'Fonts/UiFontArt.json')
+param([string]$ArtFile = 'Game/Fonts/UiFontArt.json')
 
 Add-Type -AssemblyName System.Drawing
 

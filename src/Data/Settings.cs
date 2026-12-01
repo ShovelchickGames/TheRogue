@@ -10,16 +10,19 @@ namespace TheRogue.Data;
 
 // The shapes of the JSON files in AppData.
 
-/// <summary>AppData/Game.json</summary>
+/// <summary>AppData/Game/Game.json</summary>
 /// <param name="WindowTitle">The window's title.</param>
-/// <param name="WindowWidth">The window's width in pixels.</param>
-/// <param name="WindowHeight">The window's height in pixels.</param>
+/// <param name="StartWindowWidth">The fixed window's width in pixels, for the intros and the title screen.</param>
+/// <param name="StartWindowHeight">The fixed window's height in pixels.</param>
+/// <param name="WindowWidth">The width in pixels the window takes when play begins.</param>
+/// <param name="WindowHeight">The height in pixels the window takes when play begins.</param>
 /// <param name="MinWindowWidth">The least width the window can be resized to.</param>
 /// <param name="MinWindowHeight">The least height the window can be resized to.</param>
 internal sealed record GameSettings(
-    string WindowTitle, int WindowWidth, int WindowHeight, int MinWindowWidth, int MinWindowHeight);
+    string WindowTitle, int StartWindowWidth, int StartWindowHeight,
+    int WindowWidth, int WindowHeight, int MinWindowWidth, int MinWindowHeight);
 
-/// <summary>AppData/Input.json</summary>
+/// <summary>AppData/Game/Input.json</summary>
 /// <param name="Skip">The keys and buttons that skip the intro, which a click also does.</param>
 /// <param name="Quit">What closes the game.</param>
 internal sealed record InputSettings(InputBinding Skip, InputBinding Quit);
@@ -37,7 +40,7 @@ internal sealed record InputBinding(Keys[] Keys, Buttons[] Buttons)
         Array.Exists(Keys, keyboard.IsKeyDown) || Array.Exists(Buttons, gamePad.IsButtonDown);
 }
 
-/// <summary>AppData/SGIntro/SGIntro.json</summary>
+/// <summary>AppData/Game/SGIntro/SGIntro.json</summary>
 /// <param name="HoldSeconds">How long the last frame is held.</param>
 /// <param name="FadeSeconds">How long the fade takes.</param>
 /// <param name="FadeColor">The colour faded to.</param>
@@ -49,9 +52,10 @@ internal sealed record StudioIntroSettings(
 /// <param name="Frames">A ZIP archive of JPEG frames, named in playback order.</param>
 /// <param name="FramesPerSecond">The rate at which the frames were extracted.</param>
 /// <param name="Sound">The WAV soundtrack.</param>
-internal sealed record DungineSettings(string Frames, double FramesPerSecond, string Sound);
+/// <param name="BarColor">The colour of the bars beside a picture that does not fill the window.</param>
+internal sealed record DungineSettings(string Frames, double FramesPerSecond, string Sound, Color BarColor);
 
-/// <summary>AppData/TitleScreen/TitleScreen.json</summary>
+/// <summary>AppData/Game/TitleScreen/TitleScreen.json</summary>
 /// <param name="BackgroundColor">The screen's colour.</param>
 /// <param name="TopWordImage">The image of the upper word.</param>
 /// <param name="MainWordImage">The image of the main word.</param>
@@ -78,10 +82,38 @@ internal sealed record TitleSettings(
 internal sealed record PlayButtonSettings(
     string Image, float DelaySeconds, float HeightFraction, float MaxSpaceFraction);
 
+/// <summary>The screens of the game.</summary>
+internal enum SceneId
+{
+    /// <summary>The studio intro.</summary>
+    StudioIntro,
+    /// <summary>The engine splash.</summary>
+    DungineIntro,
+    /// <summary>The title screen.</summary>
+    Title,
+    /// <summary>The card battles.</summary>
+    Board
+}
+
+/// <summary>AppData/Game/Flow.json</summary>
+/// <param name="Scenes">The screens in the order they show.</param>
+internal sealed record FlowSettings(SceneId[] Scenes)
+{
+    /// <summary>Checks that the screens end on the board, which nothing leads on from.</summary>
+    /// <param name="file">The file named in the error.</param>
+    /// <returns>These settings.</returns>
+    /// <exception cref="InvalidDataException">The board is not the last screen, or appears twice.</exception>
+    public FlowSettings Validate(string file) =>
+        Scenes.Length > 0 && Array.IndexOf(Scenes, SceneId.Board) == Scenes.Length - 1
+            ? this
+            : throw new InvalidDataException($"{file}: \"scenes\" must end with Board, and list it only there.");
+}
+
 /// <summary>AppData/Match.json</summary>
 /// <param name="Player">The player's side.</param>
-/// <param name="Opponents">The computer's sides, fought one after another.</param>
-internal sealed record MatchSettings(SideSettings Player, SideSettings[] Opponents);
+/// <param name="Opponents">The computer's sides, in the order they are fought.</param>
+/// <param name="Campaign">What follows each battle.</param>
+internal sealed record MatchSettings(SideSettings Player, SideSettings[] Opponents, CampaignRules Campaign);
 
 /// <summary>Who plays a side, and with which cards. The values are paths inside AppData.</summary>
 /// <param name="Character">The character or mob data file.</param>
@@ -104,7 +136,7 @@ internal sealed record CharacterData(
     OpponentBehavior? Behavior = null,
     DeckEntry[]? Deck = null);
 
-/// <summary>AppData/Fonts/UiFont.json, written by tools/make-ui-font.ps1.</summary>
+/// <summary>AppData/Game/Fonts/UiFont.json, written by tools/make-ui-font.ps1.</summary>
 /// <param name="Atlases">One font image for each size.</param>
 internal sealed record FontFile(FontAtlas[] Atlases);
 
@@ -145,6 +177,19 @@ internal sealed record BoardSettings(
     BoardText Text,
     BoardStyle Style);
 
+/// <summary>How a dragged card floats.</summary>
+/// <param name="LiftSeconds">How long it takes to rise into the air.</param>
+/// <param name="Scale">Its size in the air as a part of its size in hand.</param>
+/// <param name="BobPixels">How far it bobs up and down.</param>
+/// <param name="PeriodSeconds">How long one bob takes.</param>
+/// <param name="TiltDegrees">How far it rocks to either side.</param>
+/// <param name="ShadowOffsetY">How far below it the shadow falls.</param>
+/// <param name="ShadowSpread">How soft the shadow's edge is.</param>
+/// <param name="ShadowOpacityFraction">How dark the shadow is.</param>
+internal sealed record FloatStyle(
+    float LiftSeconds, float Scale, float BobPixels, float PeriodSeconds, float TiltDegrees,
+    int ShadowOffsetY, int ShadowSpread, float ShadowOpacityFraction);
+
 /// <summary>Text sizes, borders and spacing on the board, in design pixels.</summary>
 /// <param name="MessageTextSize">The line above the opponent's slots.</param>
 /// <param name="DividerThickness">The line between the two halves.</param>
@@ -166,12 +211,14 @@ internal sealed record BoardStyle(
     ButtonStyle Button,
     ResultStyle Result,
     GlowStyle Glow,
-    SleepStyle Sleep);
+    SleepStyle Sleep,
+    FloatStyle Float);
 
 /// <summary>A soft light around a card or slot.</summary>
 /// <param name="Size">How far it spreads, in design pixels.</param>
 /// <param name="OpacityFraction">How strong it is next to the edge.</param>
-internal sealed record GlowStyle(int Size, float OpacityFraction);
+/// <param name="LineWidth">The width of each ring of the glow.</param>
+internal sealed record GlowStyle(int Size, float OpacityFraction, int LineWidth);
 
 /// <summary>The looping animation drawn over a sleeping creature.</summary>
 /// <param name="CycleSeconds">How long one loop takes.</param>
@@ -181,8 +228,9 @@ internal sealed record GlowStyle(int Size, float OpacityFraction);
 /// <param name="Scale">Shrinks or enlarges the whole icon, positions included.</param>
 /// <param name="OpacityFraction">How solid the icon is when fully faded in.</param>
 /// <param name="Pieces">The images, drawn in order.</param>
+/// <param name="PopOvershootFraction">How far past its size an appearing piece grows.</param>
 internal sealed record SleepStyle(float CycleSeconds, float PopFraction, float FadeInSeconds, float FadeOutSeconds,
-    float Scale, float OpacityFraction, SleepPiece[] Pieces);
+    float Scale, float OpacityFraction, float PopOvershootFraction, SleepPiece[] Pieces);
 
 /// <summary>One image of the sleep animation. Positions and sizes are in design pixels.</summary>
 /// <param name="Image">The image's path inside AppData.</param>
@@ -199,12 +247,12 @@ internal sealed record SleepPiece(
 /// <summary>Corner radii, in design pixels.</summary>
 /// <param name="Card">A card's face.</param>
 /// <param name="Slot">An empty slot.</param>
-/// <param name="CardBack">The back of an opponent's card.</param>
-internal sealed record CornerStyle(int Card, int Slot, int CardBack);
+internal sealed record CornerStyle(int Card, int Slot);
 
 /// <summary>A spell's animation, such as AppData/Effects/Fireball/Fireball.json. Sizes are design pixels.</summary>
 /// <param name="FlightSeconds">How long the projectile takes to reach its target.</param>
 /// <param name="ArcHeight">How far its path bows upward.</param>
+/// <param name="StartSpeedFraction">The speed on leaving, as a part of the average; it rises steadily from there.</param>
 /// <param name="Projectile">What flies.</param>
 /// <param name="Trail">What it leaves behind.</param>
 /// <param name="ExplosionSeconds">How long the burst at the target lasts.</param>
@@ -213,9 +261,23 @@ internal sealed record CornerStyle(int Card, int Slot, int CardBack);
 /// <param name="ElectricArc">Optional electrical discharge drawn between the hand and target.</param>
 /// <param name="ImpactSound">Optional WAV file played when the spell hits.</param>
 internal sealed record SpellEffect(
-    float FlightSeconds, float ArcHeight, ProjectileStyle? Projectile, TrailStyle? Trail,
+    float FlightSeconds, float ArcHeight, float StartSpeedFraction, ProjectileStyle? Projectile, TrailStyle? Trail,
     float ExplosionSeconds, BurstStyle[] Bursts, SparkStyle? Sparks, ElectricArcStyle? ElectricArc = null,
-    string? ImpactSound = null);
+    string? ImpactSound = null)
+{
+    /// <summary>Checks the values the animation could not run with.</summary>
+    /// <param name="file">The effect's path, named in the error.</param>
+    /// <returns>This effect.</returns>
+    /// <exception cref="InvalidDataException">A length or gap in the electric arc is out of range.</exception>
+    public SpellEffect Validate(string file) =>
+        ElectricArc is not { } arc
+        || (arc.SegmentLength > 0 && arc.ImpactBranches >= 0
+            && arc.MinBranchGap >= 1 && arc.MaxBranchGap >= arc.MinBranchGap)
+            ? this
+            : throw new InvalidDataException(
+                $"{file}: \"electricArc\" needs a segmentLength above 0, impactBranches of at least 0, "
+                + "a minBranchGap of at least 1 and a maxBranchGap no smaller than it.");
+}
 
 /// <summary>A flickering discharge with a bright core and a colored halo.</summary>
 /// <param name="LengthFraction">How much of the hand-to-target path the charge occupies.</param>
@@ -223,9 +285,34 @@ internal sealed record SpellEffect(
 /// <param name="ImpactRadius">How far the discharge reaches around the target.</param>
 /// <param name="CoreColor">Color at the center of the discharge.</param>
 /// <param name="GlowColor">Color around the core.</param>
+/// <param name="FlickersPerSecond">How often the discharge takes a new shape.</param>
+/// <param name="ImpactShrinkFraction">How much smaller the reach at the target is as it begins.</param>
+/// <param name="ImpactBranches">How many branches spread from the target.</param>
+/// <param name="ImpactAngleJitter">How unevenly they are spaced, as a part of the space between two.</param>
+/// <param name="ImpactMinReachFraction">The shortest such branch, as a part of the reach.</param>
+/// <param name="SegmentLength">About how long each straight piece is.</param>
+/// <param name="SegmentJitterFraction">How far the joints wander along the line, as a part of a piece.</param>
+/// <param name="MainSpreadWidths">How far the main strike strays sideways, in core widths.</param>
+/// <param name="BranchSpreadWidths">The same for lighter strikes and branches.</param>
+/// <param name="MaxSpreadFraction">The most any strike strays, as a part of its length.</param>
+/// <param name="MinBranchGap">The fewest pieces from one branch to the next.</param>
+/// <param name="MaxBranchGap">The most pieces from one branch to the next.</param>
+/// <param name="BranchMinForwardFraction">The least a branch leans forward, as a part of its spread.</param>
+/// <param name="BranchWidthFraction">A branch's width as a part of its parent's.</param>
+/// <param name="BranchOpacityFraction">A branch's strength as a part of its parent's.</param>
+/// <param name="OuterGlowWidths">The outer halo's width, in core widths.</param>
+/// <param name="OuterGlowOpacityFraction">The outer halo's strength.</param>
+/// <param name="InnerGlowWidths">The inner halo's width, in core widths.</param>
+/// <param name="InnerGlowOpacityFraction">The inner halo's strength.</param>
 /// <param name="BranchDepth">How many levels of branches the main strike can grow.</param>
 internal sealed record ElectricArcStyle(
-    float LengthFraction, float Width, float ImpactRadius, Color CoreColor, Color GlowColor, int BranchDepth = 1);
+    float LengthFraction, float Width, float ImpactRadius, Color CoreColor, Color GlowColor,
+    float FlickersPerSecond, float ImpactShrinkFraction, int ImpactBranches, float ImpactAngleJitter,
+    float ImpactMinReachFraction, float SegmentLength, float SegmentJitterFraction, float MainSpreadWidths,
+    float BranchSpreadWidths, float MaxSpreadFraction, int MinBranchGap, int MaxBranchGap,
+    float BranchMinForwardFraction, float BranchWidthFraction, float BranchOpacityFraction,
+    float OuterGlowWidths, float OuterGlowOpacityFraction, float InnerGlowWidths, float InnerGlowOpacityFraction,
+    int BranchDepth = 1);
 
 /// <summary>The flying part of a spell.</summary>
 /// <param name="Image">The image's path inside AppData.</param>
@@ -241,7 +328,14 @@ internal sealed record ProjectileStyle(
 /// <param name="Count">The number of pieces.</param>
 /// <param name="SpacingSeconds">How far apart in time they follow.</param>
 /// <param name="Size">The width of the newest piece.</param>
-internal sealed record TrailStyle(string Image, int Count, float SpacingSeconds, float Size);
+/// <param name="SwayPixels">How far a piece drifts to either side.</param>
+/// <param name="SwayStepRadians">How far the drift's swing advances from one piece to the next.</param>
+/// <param name="RisePixels">How far a piece rises while it shows.</param>
+/// <param name="StartSizeFraction">A piece's first width as a part of the size it grows to.</param>
+/// <param name="TurnStepDegrees">How much further round each piece is turned than the one before.</param>
+internal sealed record TrailStyle(
+    string Image, int Count, float SpacingSeconds, float Size,
+    float SwayPixels, float SwayStepRadians, float RisePixels, float StartSizeFraction, float TurnStepDegrees);
 
 /// <summary>One swelling image of an explosion.</summary>
 /// <param name="Image">The image's path inside AppData.</param>
@@ -249,16 +343,26 @@ internal sealed record TrailStyle(string Image, int Count, float SpacingSeconds,
 /// <param name="EndSize">Its width as it vanishes.</param>
 /// <param name="DelaySeconds">How long after the impact it appears.</param>
 /// <param name="TurnDegrees">How far it turns while it shows.</param>
+/// <param name="GrowthPower">How sharply it swells at first: 1 is steady, higher is quicker.</param>
 /// <param name="DurationSeconds">How long it shows, or zero to use the rest of the explosion.</param>
 internal sealed record BurstStyle(
-    string Image, float StartSize, float EndSize, float DelaySeconds, float TurnDegrees, float DurationSeconds = 0);
+    string Image, float StartSize, float EndSize, float DelaySeconds, float TurnDegrees, float GrowthPower,
+    float DurationSeconds = 0);
 
 /// <summary>The sparks thrown out by an explosion.</summary>
 /// <param name="Image">The image's path inside AppData.</param>
 /// <param name="Count">The number of sparks.</param>
 /// <param name="Distance">About how far they travel.</param>
 /// <param name="Size">Their width as they start.</param>
-internal sealed record SparkStyle(string Image, int Count, float Distance, float Size);
+/// <param name="MinReachFraction">The shortest flight, as a part of the distance.</param>
+/// <param name="FallPixels">How far they drop by the end.</param>
+/// <param name="FadeStagger">How much sooner each of six groups of sparks fades than the one before.</param>
+/// <param name="MinSizeFraction">The smallest spark's width as a part of the size.</param>
+/// <param name="SizeStepFraction">How much wider each of five sizes is than the one before.</param>
+/// <param name="ShrinkFraction">How much of its width a spark loses by the end.</param>
+internal sealed record SparkStyle(
+    string Image, int Count, float Distance, float Size, float MinReachFraction, float FallPixels,
+    float FadeStagger, float MinSizeFraction, float SizeStepFraction, float ShrinkFraction);
 
 /// <summary>The lines beside each portrait.</summary>
 /// <param name="NameTextSize">The name.</param>
@@ -282,12 +386,11 @@ internal sealed record PanelStyle(
 /// <summary>Border thicknesses.</summary>
 /// <param name="Slot">An empty slot.</param>
 /// <param name="Card">A card.</param>
-/// <param name="CardBack">The back of an opponent's card.</param>
 /// <param name="Attacking">The attacking card.</param>
 /// <param name="Hit">What took the hit.</param>
 /// <param name="Button">A button.</param>
 internal sealed record BorderStyle(
-    int Slot, int Card, int CardBack, int Attacking, int Hit, int Button);
+    int Slot, int Card, int Attacking, int Hit, int Button);
 
 /// <summary>
 /// The face of a card, from the top: an accent bar, the type and cost, the name, what a spell does, and
@@ -304,10 +407,14 @@ internal sealed record BorderStyle(
 /// <param name="NameLines">The most lines a name wraps to.</param>
 /// <param name="DescriptionLines">The most lines of description.</param>
 /// <param name="BottomMargin">The space under the bottom line.</param>
+/// <param name="TypeGap">Extra space between the type line and the name.</param>
+/// <param name="DescriptionGap">Extra space between the room for the name and a spell's description.</param>
+/// <param name="ReadySizeReduction">How much smaller the ready label is than the detail text.</param>
+/// <param name="ReadyDrop">How far below the bottom line the ready label sits.</param>
 internal sealed record CardStyle(
     float InsetFraction, int AccentTop, int AccentThickness, int TypeTop, int DetailTextSize,
     int DetailLineHeight, int NameTextSize, int NameLineHeight, int NameLines, int DescriptionLines,
-    int BottomMargin);
+    int BottomMargin, int TypeGap, int DescriptionGap, int ReadySizeReduction, int ReadyDrop);
 /// <summary>The words on a button.</summary>
 /// <param name="TextSize">The text size.</param>
 /// <param name="TextMargin">The space kept clear on each side.</param>
@@ -336,6 +443,7 @@ internal sealed record ResultStyle(
 /// <param name="ButtonText">A button's words and border.</param>
 /// <param name="Overlay">The shade over a finished game.</param>
 /// <param name="OverlayText">Words on the shade.</param>
+/// <param name="Shadow">Under a card being dragged.</param>
 internal sealed record BoardColors(
     Color Background,
     Color OpponentHalf,
@@ -350,14 +458,14 @@ internal sealed record BoardColors(
     Color Button,
     Color ButtonText,
     Color Overlay,
-    Color OverlayText);
+    Color OverlayText,
+    Color Shadow);
 
 /// <summary>The colours of cards.</summary>
 /// <param name="Face">A card's face.</param>
 /// <param name="Spent">The face of a creature that cannot attack yet.</param>
 /// <param name="Dimmed">The face of a card that cannot be cast, or was just destroyed.</param>
 /// <param name="Edge">A card's edge.</param>
-/// <param name="Back">The back of an opponent's card.</param>
 /// <param name="Text">The name and numbers.</param>
 /// <param name="Muted">The description, and the words of a dimmed card.</param>
 /// <param name="CreatureAccent">A creature's bar and type line.</param>
@@ -367,7 +475,7 @@ internal sealed record BoardColors(
 /// <param name="Damaged">The defense of a damaged creature.</param>
 /// <param name="Boosted">The defense of a creature with more than printed.</param>
 internal sealed record CardColors(
-    Color Face, Color Spent, Color Dimmed, Color Edge, Color Back, Color Text, Color Muted,
+    Color Face, Color Spent, Color Dimmed, Color Edge, Color Text, Color Muted,
     Color CreatureAccent, Color SpellAccent, Color Ready, Color Selected, Color Damaged, Color Boosted);
 
 /// <summary>Sizes and positions on the board, in design pixels.</summary>
@@ -376,14 +484,14 @@ internal sealed record CardColors(
 /// <param name="SlotGap">The space between slots.</param>
 /// <param name="OpponentSlotsY">The top of the opponent's slots.</param>
 /// <param name="PlayerSlotsY">The top of the player's slots.</param>
-/// <param name="HandY">The top of the player's hand.</param>
+/// <param name="HandShownFraction">How much of a card in hand shows at the window's lower edge.</param>
+/// <param name="HandRaisedMargin">The space under a card raised to be read.</param>
 /// <param name="HandCardWidth">The width of a card in hand.</param>
 /// <param name="HandCardHeight">The height of a card in hand.</param>
 /// <param name="HandGap">The space between cards in a hand.</param>
 /// <param name="HandMaxWidth">The width past which cards in a hand overlap.</param>
-/// <param name="OpponentHandY">The top of the opponent's hand.</param>
-/// <param name="OpponentCardWidth">The width of an opponent's card back.</param>
-/// <param name="OpponentCardHeight">The height of an opponent's card back.</param>
+/// <param name="OpponentCastX">Where the opponent's spells leave from, across.</param>
+/// <param name="OpponentCastY">Where the opponent's spells leave from, down.</param>
 /// <param name="MessageY">The centre of the message line.</param>
 /// <param name="SidePanelX">The left of the portraits' column.</param>
 /// <param name="SidePanelWidth">The width of that column.</param>
@@ -396,14 +504,14 @@ internal sealed record BoardLayout(
     int SlotGap,
     int OpponentSlotsY,
     int PlayerSlotsY,
-    int HandY,
+    float HandShownFraction,
+    int HandRaisedMargin,
     int HandCardWidth,
     int HandCardHeight,
     int HandGap,
     int HandMaxWidth,
-    int OpponentHandY,
-    int OpponentCardWidth,
-    int OpponentCardHeight,
+    int OpponentCastX,
+    int OpponentCastY,
     int MessageY,
     int SidePanelX,
     int SidePanelWidth,
@@ -425,7 +533,8 @@ internal sealed record ButtonBox(int X, int Y, int Width, int Height)
 /// <summary>The pauses that make the game easy to follow.</summary>
 /// <param name="OpponentActionSeconds">Before each of the computer's actions.</param>
 /// <param name="AttackSeconds">Before each attack.</param>
-internal sealed record BoardTiming(float OpponentActionSeconds, float AttackSeconds);
+/// <param name="HandRaiseSeconds">How long a card in hand takes to rise or go back.</param>
+internal sealed record BoardTiming(float OpponentActionSeconds, float AttackSeconds, float HandRaiseSeconds);
 
 /// <summary>Words shown on the board. Names in {braces} are filled in by the game.</summary>
 /// <param name="Life">A side's life.</param>

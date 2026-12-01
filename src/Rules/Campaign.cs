@@ -3,19 +3,32 @@
 
 namespace TheRogue.Rules;
 
-/// <summary>The order of battles: each win moves on to the next opponent.</summary>
-/// <param name="opponents">The number of opponents.</param>
-internal sealed class Campaign(int opponents)
+/// <summary>Which opponent is being fought, as the battles go by.</summary>
+/// <param name="opponents">How many opponents there are.</param>
+/// <param name="rules">What follows each battle.</param>
+internal sealed class Campaign(int opponents, CampaignRules rules)
 {
-    /// <summary>The opponent now being fought, counted from zero.</summary>
+    /// <summary>The current opponent, counting from zero.</summary>
     public int Opponent { get; private set; }
 
-    /// <summary>Checks whether a match's result leads to another opponent.</summary>
-    /// <param name="winner">The side that won the match.</param>
-    /// <returns>True if the player won and an opponent is still waiting.</returns>
-    public bool HasNextBattle(Side winner) => winner == Side.Player && Opponent + 1 < opponents;
+    /// <summary>Whether the battle's end leads on to a further opponent.</summary>
+    /// <param name="winner">Who won.</param>
+    public bool HasNextBattle(Side winner) => After(winner) > Opponent;
 
-    /// <summary>Moves on after a match. A loss, or beating the last opponent, starts over.</summary>
-    /// <param name="winner">The side that won the match.</param>
-    public void Finish(Side winner) => Opponent = HasNextBattle(winner) ? Opponent + 1 : 0;
+    /// <summary>Moves to whoever is fought after this battle.</summary>
+    /// <param name="winner">Who won.</param>
+    public void Finish(Side winner) => Opponent = After(winner);
+
+    private int After(Side winner)
+    {
+        CampaignStep step = winner != Side.Player ? rules.AfterLoss
+            : Opponent + 1 < opponents ? rules.AfterWin
+            : rules.AfterFinalWin;
+        return step switch
+        {
+            CampaignStep.Next => Opponent + 1,
+            CampaignStep.Repeat => Opponent,
+            _ => 0,
+        };
+    }
 }

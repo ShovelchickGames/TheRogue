@@ -62,7 +62,7 @@ internal sealed class SpellAnimation(SpellEffect effect, Vector2 from, Vector2 t
     private Vector2 Position(float time)
     {
         float part = Math.Clamp(time / effect.FlightSeconds, 0, 1);
-        float eased = part * (0.4f + 0.6f * part);
+        float eased = part * (effect.StartSpeedFraction + (1 - effect.StartSpeedFraction) * part);
         return Vector2.Lerp(from, to, eased) - new Vector2(0, effect.ArcHeight * MathF.Sin(eased * MathF.PI));
     }
 
@@ -82,9 +82,9 @@ internal sealed class SpellAnimation(SpellEffect effect, Vector2 from, Vector2 t
             if (age >= 1)
                 continue;
 
-            var drift = new Vector2(MathF.Sin(i * 2.4f) * 12 * age, -18 * age);
-            Sprite(sprites, trail.Image, Position(when) + drift, trail.Size * (0.55f + 0.45f * age),
-                i * 137.5f, (1 - age) * (1 - age));
+            var drift = new Vector2(MathF.Sin(i * trail.SwayStepRadians) * trail.SwayPixels * age, -trail.RisePixels * age);
+            Sprite(sprites, trail.Image, Position(when) + drift,
+                trail.Size * (trail.StartSizeFraction + (1 - trail.StartSizeFraction) * age), i * trail.TurnStepDegrees, (1 - age) * (1 - age));
         }
     }
 
@@ -122,7 +122,7 @@ internal sealed class SpellAnimation(SpellEffect effect, Vector2 from, Vector2 t
                 continue;
 
             // Swells quickly, then slows while it fades.
-            float grown = 1 - (1 - part) * (1 - part) * (1 - part);
+            float grown = 1 - MathF.Pow(1 - part, burst.GrowthPower);
             Sprite(sprites, burst.Image, to, MathHelper.Lerp(burst.StartSize, burst.EndSize, grown),
                 burst.TurnDegrees * part, (1 - part) * (1 - part));
         }
@@ -135,12 +135,14 @@ internal sealed class SpellAnimation(SpellEffect effect, Vector2 from, Vector2 t
         {
             // The golden angle avoids evenly spaced spokes when the spark count changes.
             float angle = i * 2.399963f;
-            float reach = sparks.Distance * (0.35f + 0.65f * ((i * 13 % 23) / 22f))
+            float reach = sparks.Distance
+                * (sparks.MinReachFraction + (1 - sparks.MinReachFraction) * ((i * 13 % 23) / 22f))
                 * (1 - (1 - flown) * (1 - flown));
             var drift = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * reach;
-            float opacity = Math.Clamp(1 - flown * (1 + 0.1f * (i % 6)), 0, 1);
-            Sprite(sprites, sparks.Image, to + drift + new Vector2(0, 40 * flown * flown),
-                sparks.Size * (0.6f + 0.16f * (i % 5)) * (1 - 0.55f * flown),
+            float opacity = Math.Clamp(1 - flown * (1 + sparks.FadeStagger * (i % 6)), 0, 1);
+            Sprite(sprites, sparks.Image, to + drift + new Vector2(0, sparks.FallPixels * flown * flown),
+                sparks.Size * (sparks.MinSizeFraction + sparks.SizeStepFraction * (i % 5))
+                    * (1 - sparks.ShrinkFraction * flown),
                 MathHelper.ToDegrees(angle), opacity);
         }
     }
@@ -155,7 +157,7 @@ internal sealed class SpellAnimation(SpellEffect effect, Vector2 from, Vector2 t
         float fade = 1 - afterImpact;
         float opacity = fade * fade;
         // Hold each shape for a few frames so the branches are readable while they flicker.
-        var random = new Random((int)(_time * 22));
+        var random = new Random((int)(_time * arc.FlickersPerSecond));
         if (!Impacted || arc.LengthFraction >= 1)
         {
             float head = Math.Min(1, _time / effect.FlightSeconds);
@@ -166,12 +168,13 @@ internal sealed class SpellAnimation(SpellEffect effect, Vector2 from, Vector2 t
         if (!Impacted)
             return;
 
-        float radius = arc.ImpactRadius * (1 - fade * fade * 0.65f);
-        for (int i = 0; i < 5; i++)
+        float radius = arc.ImpactRadius * (1 - fade * fade * arc.ImpactShrinkFraction);
+        for (int i = 0; i < arc.ImpactBranches; i++)
         {
-            float angle = (i + random.NextSingle() * 0.7f) * MathHelper.TwoPi / 5;
+            float angle = (i + random.NextSingle() * arc.ImpactAngleJitter) * MathHelper.TwoPi / arc.ImpactBranches;
             var direction = new Vector2(MathF.Cos(angle), MathF.Sin(angle));
-            Vector2 end = to + direction * (radius * (0.5f + random.NextSingle() * 0.5f));
+            Vector2 end = to + direction * (radius
+                * (arc.ImpactMinReachFraction + random.NextSingle() * (1 - arc.ImpactMinReachFraction)));
             DrawJaggedLine(sprites, pixel, to, end, arc, random, opacity, 1);
         }
     }
@@ -194,25 +197,26 @@ internal sealed class SpellAnimation(SpellEffect effect, Vector2 from, Vector2 t
             return;
 
         var normal = new Vector2(-span.Y, span.X) / length;
-        int segments = Math.Max(2, (int)MathF.Ceiling(length / 34));
-        float spread = Math.Min(arc.Width * (branchDepth == 2 ? 8 : 4), length * 0.15f);
+        int segments = Math.Max(2, (int)MathF.Ceiling(length / arc.SegmentLength));
+        float spread = Math.Min(arc.Width * (branchDepth == 2 ? arc.MainSpreadWidths : arc.BranchSpreadWidths),
+            length * arc.MaxSpreadFraction);
         int nextBranch = 1;
         Vector2 previous = start;
         for (int i = 1; i <= segments; i++)
         {
             Vector2 point = i == segments ? end
-                : Vector2.Lerp(start, end, (i + random.NextSingle() * 0.5f - 0.25f) / segments)
+                : Vector2.Lerp(start, end, (i + random.NextSingle() * arc.SegmentJitterFraction - arc.SegmentJitterFraction / 2) / segments)
                     + normal * ((2 * random.NextSingle() - 1) * spread);
             DrawArcSegment(sprites, pixel, previous, point, arc, opacity);
             if (branchDepth > 0 && i < segments && i == nextBranch)
             {
                 float side = random.NextSingle() < 0.5f ? -1 : 1;
                 float reach = spread * (1 + random.NextSingle()) * branchDepth;
-                Vector2 tip = point + span / length * reach * (0.35f + random.NextSingle())
+                Vector2 tip = point + span / length * reach * (arc.BranchMinForwardFraction + random.NextSingle())
                     + normal * (reach * side);
-                DrawJaggedLine(sprites, pixel, point, tip, arc with { Width = arc.Width * 0.55f },
-                    random, opacity * 0.68f, branchDepth - 1);
-                nextBranch += random.Next(2, 5);
+                DrawJaggedLine(sprites, pixel, point, tip, arc with { Width = arc.Width * arc.BranchWidthFraction },
+                    random, opacity * arc.BranchOpacityFraction, branchDepth - 1);
+                nextBranch += random.Next(arc.MinBranchGap, arc.MaxBranchGap + 1);
             }
 
             previous = point;
@@ -233,10 +237,10 @@ internal sealed class SpellAnimation(SpellEffect effect, Vector2 from, Vector2 t
         float length = span.Length();
         float angle = MathF.Atan2(span.Y, span.X);
         var origin = new Vector2(0, 0.5f);
-        sprites.Draw(pixel, start, null, arc.GlowColor * (opacity * 0.2f), angle, origin,
-            new Vector2(length + 1, arc.Width * 4), SpriteEffects.None, 0);
-        sprites.Draw(pixel, start, null, arc.GlowColor * (opacity * 0.65f), angle, origin,
-            new Vector2(length + 1, arc.Width * 2), SpriteEffects.None, 0);
+        sprites.Draw(pixel, start, null, arc.GlowColor * (opacity * arc.OuterGlowOpacityFraction), angle, origin,
+            new Vector2(length + 1, arc.Width * arc.OuterGlowWidths), SpriteEffects.None, 0);
+        sprites.Draw(pixel, start, null, arc.GlowColor * (opacity * arc.InnerGlowOpacityFraction), angle, origin,
+            new Vector2(length + 1, arc.Width * arc.InnerGlowWidths), SpriteEffects.None, 0);
         sprites.Draw(pixel, start, null, arc.CoreColor * opacity, angle, origin,
             new Vector2(length + 1, arc.Width), SpriteEffects.None, 0);
     }

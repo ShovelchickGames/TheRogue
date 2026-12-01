@@ -64,8 +64,9 @@ These games form a series that builds toward a complex card/RPG. *The Knight*, a
 
 ### Startup
 
-- A game starts with the Shovelchick Games intro (`SGIntro/`), then the Dungine splash (`Dungine/`), then its title screen.
-- Either intro can be skipped with a click or the skip keys and buttons in `Input.json`.
+- A game starts with the Shovelchick Games intro (`Game/SGIntro/`), then the Dungine splash (`Dungine/`), then its title screen. `Game/Flow.json` lists this order.
+- The intros and the title screen show in a window of a fixed size that cannot be resized (`Game/Game.json`; 1000×700 here). It becomes resizable when play begins.
+- Either intro can be skipped with a click or the skip keys and buttons in `Game/Input.json`.
 - The Dungine splash is `DungineIntroScene`, played inside the game window from `Dungine/Dungine.json`: JPEG frames in a ZIP and a WAV soundtrack, extracted from `Dungine-Intro.mp4`. The MP4 stays in the repository but is left out of `AppData.pak`. Its sound pauses while the window is in the background.
 
 ### AppData-first design
@@ -75,10 +76,10 @@ The game is defined by [`src/AppData/`](src/AppData/README.md); the source code 
 - Put configuration, rules, lists, tuning values, text, colours and images in `AppData/`, as JSON wherever the content is data. Keep source files for code and logic.
 - When adding a feature, define its data first and have the code read it. Do not hard-code values that change what the game is.
 - A missing or misspelled setting is an error that names the file.
-- Files used across the whole game sit at the top level (`Game.json`, `Input.json`). Each screen has its own folder with its settings and images (`SGIntro/`, `TitleScreen/`).
+- Files that set up the game as a whole sit in `Game/` (`Game.json`, `Input.json`, `Flow.json`, `Pak.json`, `Fonts/`, `SGIntro/`, `TitleScreen/`). Other screens have their own folders with their settings and images (`Dungine/`, `GameBoard/`).
 - Heroes, villains and other named characters go in `Actor/<Name>/`. Monsters go in `Mob/<Type>/`.
 - List new files and folders in `src/AppData/README.md`.
-- Publishing makes a self-contained executable and `AppData.pak`, a zip of `AppData/`, beside it. `AppData/` keeps art at full size; `tools/PakImages` shrinks the images that `AppData/Pak.json` names in the packed copy only. `AppData/` is not embedded in the executable.
+- Publishing makes a self-contained executable and `AppData.pak`, a zip of `AppData/`, beside it. `AppData/` keeps art at full size; `tools/PakImages` shrinks the images that `AppData/Game/Pak.json` names in the packed copy only. `AppData/` is not embedded in the executable.
 - The first time it runs, a published game unpacks `AppData.pak` to `AppData/` beside itself; it reads that folder and never writes to it again.
 
 ### Naming

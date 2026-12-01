@@ -1,9 +1,9 @@
-# Regenerates the title words and Play button images from src/AppData/TitleScreen/TitleScreenArt.json
+# Regenerates the title words and Play button images from src/AppData/Game/TitleScreen/TitleScreenArt.json
 # (Windows, PowerShell 7). Each word image is trimmed to its letters, so the game can size it exactly.
 Add-Type -AssemblyName System.Drawing
 
 $appData = Join-Path $PSScriptRoot '../src/AppData'
-$art = Get-Content (Join-Path $appData 'TitleScreen/TitleScreenArt.json') -Raw | ConvertFrom-Json
+$art = Get-Content (Join-Path $appData 'Game/TitleScreen/TitleScreenArt.json') -Raw | ConvertFrom-Json
 $family = [System.Drawing.FontFamily]::new($art.font)
 
 function Get-WordPath([string]$text, [float]$size) {

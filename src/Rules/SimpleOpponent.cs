@@ -31,10 +31,30 @@ internal enum SlotChoice
     Other
 }
 
+/// <summary>What a damaging spell would do to a creature.</summary>
+internal enum DamageTarget
+{
+    /// <summary>Destroy it.</summary>
+    Destroy,
+    /// <summary>Leave it on the board.</summary>
+    Survive
+}
+
+/// <summary>Which end of a row to take from.</summary>
+internal enum BoardEnd
+{
+    /// <summary>The first creature from the left.</summary>
+    Leftmost,
+    /// <summary>The first creature from the right.</summary>
+    Rightmost
+}
+
 /// <summary>How a computer opponent plays, from its data file in an Actor or Mob folder.</summary>
 /// <param name="CastPriority">How cards are compared; each entry breaks ties left by the ones before.</param>
 /// <param name="SlotPreference">The kinds of slot, best first. All three must be listed once.</param>
-internal sealed record OpponentBehavior(CardPreference[] CastPriority, SlotChoice[] SlotPreference)
+internal sealed record OpponentBehavior(
+    CardPreference[] CastPriority, SlotChoice[] SlotPreference,
+    DamageTarget[] DamageTargetPreference, BoardEnd BonusTarget)
 {
     /// <summary>Checks that every kind of slot is ranked exactly once.</summary>
     /// <param name="file">The data file's name, used in the error message.</param>
@@ -42,10 +62,15 @@ internal sealed record OpponentBehavior(CardPreference[] CastPriority, SlotChoic
     /// <exception cref="InvalidDataException">
     /// A kind of slot is missing or listed twice.
     /// </exception>
-    public OpponentBehavior Validate(string file) =>
-        SlotPreference.Order().SequenceEqual(Enum.GetValues<SlotChoice>())
+    public OpponentBehavior Validate(string file)
+    {
+        if (!SlotPreference.Order().SequenceEqual(Enum.GetValues<SlotChoice>()))
+            throw new InvalidDataException($"{file} must list Destroy, Open and Other once each.");
+
+        return DamageTargetPreference.Order().SequenceEqual(Enum.GetValues<DamageTarget>())
             ? this
-            : throw new InvalidDataException($"{file} must list Destroy, Open and Other once each.");
+            : throw new InvalidDataException($"{file}: \"damageTargetPreference\" must list Destroy and Survive once each.");
+    }
 }
 
 /// <summary>A plain computer opponent: casts cards one at a time in the order its behaviour prefers.</summary>
@@ -71,19 +96,18 @@ internal static class SimpleOpponent
             return null;
 
         CardDefinition card = self.Hand[best];
-        // A damaging spell goes at a creature it destroys if there is one, otherwise at the first creature.
-        // A defensive spell goes on its own first creature.
+        // The behavior says which creature a spell goes at, in whichever row the rules give it.
         if (card.Type == CardType.Spell)
         {
+            PlayerState row = match[match.TargetSide(best)];
+            IEnumerable<int> creatures = Enumerable.Range(0, match.Rules.BoardSlots)
+                .Where(s => row.CardAt(s) is not null);
             if (card.Damage == 0)
-            {
-                return (best, Enumerable.Range(0, match.Rules.BoardSlots)
-                    .First(s => self.CardAt(s) is not null));
-            }
+                return (best, behavior.BonusTarget == BoardEnd.Leftmost ? creatures.First() : creatures.Last());
 
-            return (best, Enumerable.Range(0, match.Rules.BoardSlots)
-                .Where(s => foe.CardAt(s) is not null)
-                .OrderBy(s => card.Damage >= foe.DefenseAt(s) ? 0 : 1)
+            return (best, creatures
+                .OrderBy(s => Array.IndexOf(behavior.DamageTargetPreference,
+                    card.Damage >= row.DefenseAt(s) ? DamageTarget.Destroy : DamageTarget.Survive))
                 .First());
         }
 

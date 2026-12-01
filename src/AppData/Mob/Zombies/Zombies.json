@@ -15,6 +15,8 @@
   ],
   "behavior": {
     "castPriority": [ "HighestCost", "HighestAttack", "HighestDefense" ],
-    "slotPreference": [ "Destroy", "Open", "Other" ]
+    "slotPreference": [ "Destroy", "Open", "Other" ],
+    "damageTargetPreference": [ "Destroy", "Survive" ],
+    "bonusTarget": "Leftmost"
   }
 }

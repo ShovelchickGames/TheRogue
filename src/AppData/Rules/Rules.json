@@ -11,5 +11,11 @@
   "firstSide": "Random",
   "firstSideDrawsOnFirstTurn": true,
   "newCardsCanAttack": false,
-  "damageCarriesOver": true
+  "damageCarriesOver": true,
+  "damageSpellsTarget": "Enemy",
+  "bonusSpellsTarget": "Own",
+  "excessDamageHitsPlayer": false,
+  "manaRefills": "TurnEnd",
+  "defenseBonusLasts": "UntilNextTurn",
+  "emptyDeckLoses": true
 }

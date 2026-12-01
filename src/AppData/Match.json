@@ -1,4 +1,5 @@
 {
+  "campaign": { "afterWin": "Next", "afterLoss": "Restart", "afterFinalWin": "Restart" },
   "player": {
     "character": "Actor/Mordenhalden/Mordenhalden.json",
     "portrait": "Actor/Mordenhalden/Mordenhalden-Portrait.png"

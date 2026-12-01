@@ -6,16 +6,17 @@ using TheRogue.Data;
 
 namespace TheRogue.Scenes;
 
-/// <summary>Plays the Dungine splash inside the game window, then opens the title screen.</summary>
+/// <summary>Plays the Dungine splash inside the game window, then the next screen.</summary>
 internal sealed class DungineIntroScene : IScene
 {
     private const string SettingsFile = "Dungine/Dungine.json";
     private readonly GraphicsDevice _device;
-    private readonly GameData _data;
+    private readonly Func<IScene> _next;
     private readonly SpriteBatch _sprites;
     private readonly ZipArchive _archive;
     private readonly ZipArchiveEntry[] _frames;
     private readonly double _framesPerSecond;
+    private readonly Color _barColor;
     private readonly SoundEffectInstance? _sound;
     private readonly MemoryStream _frameBytes = new();
     private Texture2D? _texture;
@@ -26,13 +27,15 @@ internal sealed class DungineIntroScene : IScene
     /// <summary>Opens the frames and soundtrack the splash settings name.</summary>
     /// <param name="device">The graphics device.</param>
     /// <param name="data">The loader for AppData files.</param>
+    /// <param name="next">Makes the screen that follows.</param>
     /// <exception cref="InvalidDataException">The frame rate is not positive, or there are no frames.</exception>
-    private DungineIntroScene(GraphicsDevice device, GameData data)
+    private DungineIntroScene(GraphicsDevice device, GameData data, Func<IScene> next)
     {
         _device = device;
-        _data = data;
+        _next = next;
         DungineSettings settings = data.Load<DungineSettings>(SettingsFile);
         _framesPerSecond = settings.FramesPerSecond;
+        _barColor = settings.BarColor;
         if (!double.IsFinite(_framesPerSecond) || _framesPerSecond <= 0)
             throw new InvalidDataException($"{data.AssetPath(SettingsFile)} needs a positive frame rate.");
 
@@ -56,19 +59,19 @@ internal sealed class DungineIntroScene : IScene
         }
     }
 
-    /// <summary>Starts the splash. Older data packs without splash settings proceed directly to the title.</summary>
+    /// <summary>Starts the splash. Older data packs without splash settings proceed directly to the next screen.</summary>
     /// <param name="device">The graphics device.</param>
     /// <param name="data">The loader for AppData files.</param>
-    /// <returns>The next startup scene.</returns>
-    internal static IScene Start(GraphicsDevice device, GameData data) => File.Exists(data.AssetPath(SettingsFile))
-        ? new DungineIntroScene(device, data)
-        : new TitleScene(device, data);
+    /// <param name="next">Makes the screen that follows.</param>
+    /// <returns>The splash, or the screen after it.</returns>
+    internal static IScene Start(GraphicsDevice device, GameData data, Func<IScene> next) =>
+        File.Exists(data.AssetPath(SettingsFile)) ? new DungineIntroScene(device, data, next) : next();
 
     /// <inheritdoc/>
     public IScene Update(TimeSpan elapsed, SceneInput input)
     {
         if (input.SkipPressed || input.Clicked || _time + elapsed.TotalSeconds >= _frames.Length / _framesPerSecond)
-            return new TitleScene(_device, _data);
+            return _next();
 
         if (!_started)
         {
@@ -114,7 +117,7 @@ internal sealed class DungineIntroScene : IScene
         int height = (int)(picture.Height * scale);
         var bounds = new Rectangle((view.Width - width) / 2, (view.Height - height) / 2, width, height);
 
-        _device.Clear(Color.Black);
+        _device.Clear(_barColor);
         _sprites.Begin(samplerState: SamplerState.LinearClamp);
         _sprites.Draw(picture, bounds, Color.White);
         _sprites.End();

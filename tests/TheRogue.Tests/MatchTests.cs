@@ -15,7 +15,9 @@ public class MatchTests
     private static GameRules Rules => new(
         StartingLife: 20, BoardSlots: 5, OpeningHandSize: 7, DeckSize: 40, MaxCopies: 40, ManaWellStart: 1,
         ManaWellIncrease: 1, CardsDrawnPerTurn: 1, CastingSpendsMana: false, FirstSide: FirstSide.Player,
-        FirstSideDrawsOnFirstTurn: true, NewCardsCanAttack: true, DamageCarriesOver: false);
+        FirstSideDrawsOnFirstTurn: true, NewCardsCanAttack: true, DamageCarriesOver: false,
+        DamageSpellsTarget: SpellTarget.Enemy, BonusSpellsTarget: SpellTarget.Own, ExcessDamageHitsPlayer: false,
+        ManaRefills: ManaRefill.TurnEnd, DefenseBonusLasts: BonusDuration.UntilNextTurn, EmptyDeckLoses: true);
 
     /// <summary>Starts a game in which every card of a deck is the same.</summary>
     /// <param name="rules">The rules, or <see cref="Rules"/> if <see langword="null"/>.</param>
@@ -220,11 +222,14 @@ public class MatchTests
         Assert.Equal([Side.Player, Side.Opponent], firsts.Distinct().Order());
     }
 
+    private static readonly CampaignRules Usual =
+        new(CampaignStep.Next, CampaignStep.Restart, CampaignStep.Restart);
+
     /// <summary>A win moves on to the next opponent; a loss or the last win starts over.</summary>
     [Fact]
     public void TheCampaignAdvancesOnAWin()
     {
-        var campaign = new Campaign(2);
+        var campaign = new Campaign(2, Usual);
         Assert.True(campaign.HasNextBattle(Side.Player));
         Assert.False(campaign.HasNextBattle(Side.Opponent));
 
@@ -477,7 +482,8 @@ public class MatchTests
         FinishTurn(match);
         SlotChoice preferred = Enum.Parse<SlotChoice>(first);
         var behavior = new OpponentBehavior([Enum.Parse<CardPreference>(priority)],
-            [preferred, .. Enum.GetValues<SlotChoice>().Where(choice => choice != preferred)]);
+            [preferred, .. Enum.GetValues<SlotChoice>().Where(choice => choice != preferred)],
+            [DamageTarget.Destroy, DamageTarget.Survive], BoardEnd.Leftmost);
 
         var chosen = SimpleOpponent.ChooseCast(match, behavior);
 
@@ -489,7 +495,8 @@ public class MatchTests
     /// <summary>A behaviour that leaves out a kind of slot is an error.</summary>
     [Fact]
     public void ABehaviorMustRankEverySlotKind() => Assert.Throws<InvalidDataException>(
-        () => new OpponentBehavior([], [SlotChoice.Open, SlotChoice.Open, SlotChoice.Destroy]).Validate("m.json"));
+        () => new OpponentBehavior([], [SlotChoice.Open, SlotChoice.Open, SlotChoice.Destroy],
+            [DamageTarget.Destroy, DamageTarget.Survive], BoardEnd.Leftmost).Validate("m.json"));
 
     /// <summary>The AppData files load and always produce a winner.</summary>
     [Fact]
@@ -510,7 +517,8 @@ public class MatchTests
             var spar = new Match(rules, data.LoadDeck(roderick, rules), data.LoadDeck(setup.Player, rules),
                 new Random(seed));
             var plain = new OpponentBehavior([CardPreference.HighestCost],
-                [SlotChoice.Destroy, SlotChoice.Open, SlotChoice.Other]);
+                [SlotChoice.Destroy, SlotChoice.Open, SlotChoice.Other],
+                [DamageTarget.Destroy, DamageTarget.Survive], BoardEnd.Leftmost);
             for (int turns = 0; spar.Phase != TurnPhase.Over; turns++)
             {
                 Assert.True(turns < 200, "The match did not end.");
@@ -539,5 +547,115 @@ public class MatchTests
                 Assert.NotNull(match.Winner);
             }
         }
+    }
+
+    /// <summary>The rules decide whose creatures each kind of spell goes at.</summary>
+    [Fact]
+    public void TheRulesSayWhereSpellsGo()
+    {
+        var bolt = new CardDefinition("bolt", "Bolt", Cost: 0, Type: CardType.Spell, Damage: 1);
+
+        Assert.Equal(Side.Opponent, NewMatch(player: bolt).TargetSide(0));
+        Assert.Equal(Side.Player,
+            NewMatch(Rules with { DamageSpellsTarget = SpellTarget.Own }, player: bolt).TargetSide(0));
+    }
+
+    /// <summary>Damage beyond what a blocker can take reaches its side only if the rules say so.</summary>
+    [Theory]
+    [InlineData(false, 20)]
+    [InlineData(true, 18)]
+    public void ExcessDamageFollowsTheRules(bool carries, int life)
+    {
+        Match match = NewMatch(Rules with { ExcessDamageHitsPlayer = carries, NewCardsCanAttack = false },
+            player: Strong);
+        FinishTurn(match);
+        Assert.True(match.Cast(0, 0));
+        FinishTurn(match);
+        Assert.True(match.Cast(0, 0));
+        FinishTurn(match);
+        FinishTurn(match);
+
+        // On the player's next turn the strong card attacks the weak one, with 2 damage to spare.
+        FinishTurn(match);
+
+        Assert.Equal(life, match[Side.Opponent].Life);
+    }
+
+    /// <summary>Running out of cards loses only if the rules say so.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnEmptyDeckFollowsTheRules(bool loses)
+    {
+        Match match = NewMatch(Rules with { EmptyDeckLoses = loses }, deckSize: 7);
+
+        Assert.Equal(loses, match.LostByEmptyDeck);
+    }
+
+    /// <summary>Data can have a lost battle replayed and a final win stay on the last opponent.</summary>
+    [Fact]
+    public void TheCampaignFollowsItsRules()
+    {
+        var campaign = new Campaign(2, new(CampaignStep.Next, CampaignStep.Repeat, CampaignStep.Repeat));
+
+        campaign.Finish(Side.Player);
+        campaign.Finish(Side.Opponent);
+        Assert.Equal(1, campaign.Opponent);
+        Assert.False(campaign.HasNextBattle(Side.Player));
+        campaign.Finish(Side.Player);
+        Assert.Equal(1, campaign.Opponent);
+    }
+
+    /// <summary>Orders that could not be followed are refused, naming the file.</summary>
+    [Fact]
+    public void ImpossibleOrdersAreRefused()
+    {
+        Assert.Contains("Match.json", Assert.Throws<InvalidDataException>(() =>
+            new CampaignRules(CampaignStep.Next, CampaignStep.Next, CampaignStep.Restart).Validate("Match.json"))
+            .Message);
+        Assert.Contains("Game/Flow.json", Assert.Throws<InvalidDataException>(() =>
+            new FlowSettings([SceneId.Board, SceneId.Title]).Validate("Game/Flow.json")).Message);
+    }
+
+    /// <summary>Spent mana shows again as the turn ends, or only when its side's next turn starts.</summary>
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public void ManaRefillsWhenTheRulesSay(bool atTurnEnd, int mana)
+    {
+        Match match = NewMatch(Rules with
+        {
+            CastingSpendsMana = true,
+            ManaRefills = atTurnEnd ? ManaRefill.TurnEnd : ManaRefill.TurnStart,
+        });
+        Assert.True(match.Cast(0, 0));
+
+        FinishTurn(match);
+
+        Assert.Equal(mana, match[Side.Player].Mana);
+    }
+
+    /// <summary>A defense bonus ends at its side's next turn unless the rules make it permanent.</summary>
+    [Theory]
+    [InlineData(true, 4)]
+    [InlineData(false, 1)]
+    public void ADefenseBonusLastsAsTheRulesSay(bool permanent, int defense)
+    {
+        var shield = new CardDefinition("shield", "Shield", Cost: 0, Type: CardType.Spell, DefenseBonus: 3);
+        var match = new Match(
+            Rules with { DefenseBonusLasts = permanent ? BonusDuration.Permanent : BonusDuration.UntilNextTurn },
+            Enumerable.Repeat(Weak, 20).Concat(Enumerable.Repeat(shield, 20)),
+            Enumerable.Repeat(Weak, 40), new Random(1));
+        int creature = Enumerable.Range(0, match[Side.Player].Hand.Count)
+            .First(i => match[Side.Player].Hand[i] == Weak);
+        Assert.True(match.Cast(creature, 0));
+        int spell = Enumerable.Range(0, match[Side.Player].Hand.Count)
+            .First(i => match[Side.Player].Hand[i] == shield);
+        Assert.True(match.Cast(spell, 0));
+
+        FinishTurn(match);
+        FinishTurn(match);
+
+        Assert.Equal(defense, match[Side.Player].DefenseAt(0));
     }
 }

@@ -15,11 +15,11 @@ namespace TheRogue.Scenes;
 internal sealed class TitleScene : IScene
 {
     private readonly GraphicsDevice _device;
-    private readonly GameData _data;
+    private readonly Func<IScene> _next;
     private readonly TitleSettings _settings;
     private readonly SpriteBatch _sprites;
     // Both words are trimmed to their letters and drawn at their relative sizes
-    // (see TitleScreen/TitleScreenArt.json), so one scale applies to both.
+    // (see Game/TitleScreen/TitleScreenArt.json), so one scale applies to both.
     private readonly Texture2D _topWord;
     private readonly Texture2D _mainWord;
     private readonly Texture2D _playButton;
@@ -30,11 +30,12 @@ internal sealed class TitleScene : IScene
     /// <summary>Loads the title screen.</summary>
     /// <param name="device">The graphics device to draw with.</param>
     /// <param name="data">The loader for the AppData files.</param>
-    public TitleScene(GraphicsDevice device, GameData data)
+    /// <param name="next">Makes the screen that Play leads to.</param>
+    public TitleScene(GraphicsDevice device, GameData data, Func<IScene> next)
     {
         _device = device;
-        _data = data;
-        _settings = data.Load<TitleSettings>("TitleScreen/TitleScreen.json");
+        _next = next;
+        _settings = data.Load<TitleSettings>("Game/TitleScreen/TitleScreen.json");
         _sprites = new SpriteBatch(device);
         _topWord = data.LoadTexture(device, _settings.TopWordImage);
         _mainWord = data.LoadTexture(device, _settings.MainWordImage);
@@ -53,7 +54,7 @@ internal sealed class TitleScene : IScene
             if (!ButtonShown)
                 _time = TimeSpan.FromSeconds(_settings.PlayButton.DelaySeconds);
             else if (Arrange().Button.Contains(input.Pointer))
-                return new GameBoardScene(_device, _data);
+                return _next();
         }
 
         return this;
