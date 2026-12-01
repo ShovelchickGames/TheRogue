@@ -95,6 +95,7 @@
       "readyDrop": 3
     },
     "button": { "textSize": 24, "textMargin": 8 },
+    "stack": { "cardWidth": 110, "cardHeight": 154, "step": 50 },
     "endTurn": {
       "textSize": 15,
       "lineHeight": 17,
@@ -142,7 +143,8 @@
   "timing": {
     "opponentActionSeconds": 0.6,
     "attackSeconds": 0.8,
-    "handRaiseSeconds": 0.18
+    "handRaiseSeconds": 0.18,
+    "stackSeconds": 1.5
   },
   "text": {
     "life": "Life {value}",
@@ -177,6 +179,16 @@
     "victory": "Victory",
     "defeat": "Defeat",
     "outOfLife": "{loser} has no life left",
-    "outOfCards": "{loser} cannot draw a card"
+    "outOfCards": "{loser} cannot draw a card",
+    "healSummary": "Gain {heal} life",
+    "drawSummary": "Draw {draw}",
+    "manaSummary": "Mana Well +{mana}",
+    "spellHeals": "{card}: gain {heal} life",
+    "spellDraws": "{card}: draw {draw}",
+    "spellMana": "{card}: Mana Well +{mana}",
+    "spellFizzles": "{card} fizzles",
+    "frameCreature": "CREATURE",
+    "frameSorcery": "SORCERY",
+    "frameInstant": "INSTANT"
   }
 }

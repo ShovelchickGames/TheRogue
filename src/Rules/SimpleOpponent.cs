@@ -97,8 +97,11 @@ internal static class SimpleOpponent
 
         CardDefinition card = self.Hand[best];
         // The behavior says which creature a spell goes at, in whichever row the rules give it.
-        if (card.Type == CardType.Spell)
+        if (card.IsSpell)
         {
+            if (!card.NeedsTarget)
+                return (best, 0);
+
             PlayerState row = match[match.TargetSide(best)];
             IEnumerable<int> creatures = Enumerable.Range(0, match.Rules.BoardSlots)
                 .Where(s => row.CardAt(s) is not null);

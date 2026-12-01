@@ -352,6 +352,87 @@ public class MatchTests
         }
     }
 
+    /// <summary>Instants wait on the stack and resolve newest first, and one whose creature is gone fizzles.</summary>
+    [Fact]
+    public void InstantsResolveNewestFirstAndFizzleWithoutTheirCreature()
+    {
+        var shield = new CardDefinition("shield", "Shield", 1, Type: CardType.Instant, DefenseBonus: 2);
+        var bolt = new CardDefinition("bolt", "Bolt", 1, Type: CardType.Instant, Damage: 9);
+        Match all = NewMatch(player: shield);
+        // An instant cannot be cast as a sorcery.
+        Assert.False(all.CanCast(0));
+
+        // Each side puts a creature down, then the player casts two instants on the opponent's turn.
+        Match game = NewMatch(player: Strong, opponent: Weak);
+        game.Cast(0, 0);
+        FinishTurn(game);
+        game.Cast(0, 0);
+        PlayerState player = game[Side.Player];
+        PlayerState opponent = game[Side.Opponent];
+        Assert.NotNull(player.CardAt(0));
+        Assert.NotNull(opponent.CardAt(0));
+
+        var hand = (List<CardDefinition>)typeof(PlayerState)
+            .GetField("_hand", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(player)!;
+        hand.AddRange([shield, bolt]);
+        // The opponent's turn: the player answers with instants on the opponent's turn.
+        Assert.Equal(Side.Opponent, game.Current);
+        Assert.True(game.CanCastInstant(Side.Player, hand.IndexOf(shield)));
+        Assert.True(game.CastInstant(Side.Player, hand.IndexOf(shield), 0));
+        Assert.True(game.CastInstant(Side.Player, hand.IndexOf(bolt), 0));
+        Assert.Equal(2, game.Stack.Count);
+
+        // Last in, first out: the bolt hits first and destroys the opponent's creature, then the shield
+        // gives its defense to the player's creature.
+        SpellResult first = game.ResolveStack()!;
+        Assert.Equal("bolt", first.Spell.Id);
+        Assert.True(first.Destroyed);
+        Assert.Null(opponent.CardAt(0));
+        SpellResult second = game.ResolveStack()!;
+        Assert.Equal("shield", second.Spell.Id);
+        Assert.Equal(2, player.Bonus[0]);
+        Assert.Null(game.ResolveStack());
+        Assert.Contains(bolt, player.Discard);
+    }
+
+    /// <summary>A spell with no target heals, draws or raises the well.</summary>
+    [Fact]
+    public void SpellsWithoutATargetHealDrawAndRaiseTheWell()
+    {
+        var heal = new CardDefinition("heal", "Heal", 0, Type: CardType.Spell, Heal: 4);
+        var draw = new CardDefinition("draw", "Draw", 0, Type: CardType.Spell, Draw: 2);
+        var grow = new CardDefinition("grow", "Grow", 0, Type: CardType.Spell, Mana: 1);
+        Match match = new(Rules, [heal, draw, grow, .. Enumerable.Repeat(Weak, 37)], Enumerable.Repeat(Weak, 40),
+            new Random(1));
+        PlayerState player = match[Side.Player];
+        var hand = (List<CardDefinition>)typeof(PlayerState)
+            .GetField("_hand", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(player)!;
+        hand.Clear();
+        hand.AddRange([heal, draw, grow]);
+        int deck = player.Deck.Count;
+
+        Assert.True(match.CanCastAt(0, 0));
+        Assert.True(match.Cast(0, 0));
+        Assert.Equal(24, player.Life);
+        Assert.True(match.Cast(0, 0));
+        Assert.Equal(deck - 2, player.Deck.Count);
+        int well = player.ManaWell;
+        Assert.True(match.Cast(hand.IndexOf(grow), 0));
+        Assert.Equal(well + 1, player.ManaWell);
+    }
+
+    /// <summary>A card needs exactly one effect to be valid.</summary>
+    [Fact]
+    public void ASpellNeedsExactlyOneEffect()
+    {
+        Assert.Throws<InvalidDataException>(() =>
+            new CardDefinition("x", "X", 1, Type: CardType.Instant, Damage: 1, Heal: 1).Validate("f"));
+        Assert.Throws<InvalidDataException>(() => new CardDefinition("x", "X", 1, Type: CardType.Spell).Validate("f"));
+        new CardDefinition("x", "X", 1, Type: CardType.Instant, Draw: 1).Validate("f");
+    }
+
     /// <summary>A deck may not hold more copies of a card than the rules allow.</summary>
     [Fact]
     public void TooManyCopiesAreRejected()
@@ -362,33 +443,46 @@ public class MatchTests
             () => new DeckList([new("weak", 3), new("weak", 2)]).Build(set, 5, "d.json", maxCopies: 4));
     }
 
-    /// <summary>The shipped set has 100 cards, and the four decks draw on separate, varied groups.</summary>
+    /// <summary>
+    /// The shipped library is Alpha00 (150 cards, 50 each of White, Blue and Green) plus the Rats' and Zombies'
+    /// own cards, and every deck is made of one color.
+    /// </summary>
     [Fact]
     public void TheShippedSetAndDecksAreAsDesigned()
     {
         using var data = new GameData(Path.Combine(AppContext.BaseDirectory, "AppData"));
         GameRules rules = data.Load<GameRules>("Rules/Rules.json");
-        CardSet set = data.LoadSets();
-        Assert.Equal(100, set.Cards.Length);
-        Assert.Equal(100, set.Cards.Select(card => card.Name).Distinct().Count());
-        Assert.All(set.Cards, card => card.Validate("Set"));
+        CardSet library = data.LoadSets();
+        Assert.Equal(170, library.Cards.Length);
+        Assert.Equal(170, library.Cards.Select(card => card.Name).Distinct().Count());
+        Assert.All(library.Cards, card => card.Validate("library"));
 
-        // The library lists the set (wizard, knight), then each mob's own cards in folder order (rats, zombies).
-        (string Character, int Skip, int Take)[] groups =
-        [
-            ("Actor/Mordenhalden/Mordenhalden.json", 0, 40),
-            ("Actor/SirRoderick/SirRoderick.json", 40, 40),
-            ("Mob/Rats/Rats.json", 80, 10),
-            ("Mob/Zombies/Zombies.json", 90, 10),
-        ];
-        foreach ((string character, int skip, int take) in groups)
+        CardFrameSettings frames = data.Load<CardFrameSettings>("Card/Frames.json");
+        Assert.All(library.Cards, card => Assert.Contains(card.Color!, frames.Frames.Keys));
+
+        CardSet alpha = new(data.Load<CardSet>("Set/Alpha00.json").Cards);
+        Assert.Equal(150, alpha.Cards.Length);
+        foreach (string color in new[] { "White", "Blue", "Green" })
         {
-            CardDefinition[] group = [.. set.Cards.Skip(skip).Take(take)];
-            // No two cards of a group share a cost and numbers.
-            Assert.Equal(take, group.Select(c => (c.Cost, c.Type, c.Attack, c.Defense, c.Damage, c.DefenseBonus))
-                .Distinct().Count());
-            var deck = data.LoadDeck(new SideSettings(character, ""), rules);
-            Assert.All(deck, card => Assert.Contains(card.Id, group.Select(c => c.Id)));
+            CardDefinition[] mine = [.. alpha.Cards.Where(card => card.Color == color)];
+            Assert.Equal(50, mine.Length);
+            Assert.Equal(28, mine.Count(card => card.Type == CardType.Creature));
+            Assert.Equal(12, mine.Count(card => card.Type == CardType.Spell));
+            Assert.Equal(10, mine.Count(card => card.Type == CardType.Instant));
+        }
+
+        (string Character, string Color)[] decks =
+        [
+            ("Actor/SirRoderick/SirRoderick.json", "White"),
+            ("Actor/Mordenhalden/Mordenhalden.json", "Blue"),
+            ("Mob/Rats/Rats.json", "Purple"),
+            ("Mob/Zombies/Zombies.json", "Purple"),
+        ];
+        foreach ((string character, string color) in decks)
+        {
+            List<CardDefinition> deck = data.LoadDeck(new SideSettings(character, ""), rules);
+            Assert.Equal(40, deck.Count);
+            Assert.All(deck, card => Assert.Equal(color, card.Color));
         }
     }
 
@@ -402,8 +496,8 @@ public class MatchTests
         string[] files = [.. cards.Select(card => card.Effect).OfType<string>()];
 
         Assert.Contains("Effects/Fireball/Fireball.json", files);
-        Assert.Equal("Effects/Zap/Zap.json", cards.Single(card => card.Id == "zap").Effect);
-        Assert.Equal("Effects/LightningBolt/LightningBolt.json", cards.Single(card => card.Id == "lightning-bolt").Effect);
+        Assert.Contains("Effects/Zap/Zap.json", files);
+        Assert.Contains("Effects/LightningBolt/LightningBolt.json", files);
         foreach (string file in files)
         {
             SpellEffect effect = data.Load<SpellEffect>(file);

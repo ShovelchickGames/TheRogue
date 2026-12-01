@@ -207,6 +207,7 @@ internal sealed record FloatStyle(
 /// <param name="Sleep">The animation over a sleeping creature.</param>
 /// <param name="Float">How a dragged card floats.</param>
 /// <param name="EndTurn">The round End Turn button and its light.</param>
+/// <param name="Stack">The instants waiting to resolve.</param>
 internal sealed record BoardStyle(
     int MessageTextSize,
     int DividerThickness,
@@ -219,7 +220,8 @@ internal sealed record BoardStyle(
     GlowStyle Glow,
     SleepStyle Sleep,
     FloatStyle Float,
-    EndTurnStyle EndTurn);
+    EndTurnStyle EndTurn,
+    StackStyle Stack);
 
 /// <summary>A soft light around a card or slot.</summary>
 /// <param name="Size">How far it spreads, in design pixels.</param>
@@ -427,6 +429,12 @@ internal sealed record CardStyle(
 /// <param name="TextMargin">The space kept clear on each side.</param>
 internal sealed record ButtonStyle(int TextSize, int TextMargin);
 
+/// <summary>How the stack of instants is shown, in the middle of the board.</summary>
+/// <param name="CardWidth">The width of a card on the stack.</param>
+/// <param name="CardHeight">The height of a card on the stack.</param>
+/// <param name="Step">How far each card is from the one under it.</param>
+internal sealed record StackStyle(int CardWidth, int CardHeight, int Step);
+
 /// <summary>The round End Turn button.</summary>
 /// <param name="TextSize">The size of the two lines of words.</param>
 /// <param name="LineHeight">The distance between the two lines.</param>
@@ -557,7 +565,9 @@ internal sealed record ButtonBox(int X, int Y, int Width, int Height)
 /// <param name="OpponentActionSeconds">Before each of the computer's actions.</param>
 /// <param name="AttackSeconds">Before each attack.</param>
 /// <param name="HandRaiseSeconds">How long a card in hand takes to rise or go back.</param>
-internal sealed record BoardTiming(float OpponentActionSeconds, float AttackSeconds, float HandRaiseSeconds);
+/// <param name="StackSeconds">How long the stack waits after the latest instant before the newest one resolves.</param>
+internal sealed record BoardTiming(
+    float OpponentActionSeconds, float AttackSeconds, float HandRaiseSeconds, float StackSeconds);
 
 /// <summary>Words shown on the board. Names in {braces} are filled in by the game.</summary>
 /// <param name="Life">A side's life.</param>
@@ -626,7 +636,17 @@ internal sealed record BoardText(
     string Victory,
     string Defeat,
     string OutOfLife,
-    string OutOfCards);
+    string OutOfCards,
+    string HealSummary,
+    string DrawSummary,
+    string ManaSummary,
+    string SpellHeals,
+    string SpellDraws,
+    string SpellMana,
+    string SpellFizzles,
+    string FrameCreature,
+    string FrameSorcery,
+    string FrameInstant);
 
 /// <summary>A line of words on a card frame, in frame units.</summary>
 /// <param name="X">The left edge, or the middle for a number that is centred.</param>

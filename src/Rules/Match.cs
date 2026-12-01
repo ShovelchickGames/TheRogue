@@ -137,10 +137,20 @@ internal sealed record AttackResult(
 /// <param name="TargetSide">The side of the creature it was cast on.</param>
 /// <param name="Slot">That creature's slot, counted from zero.</param>
 /// <param name="Spell">The spell.</param>
-/// <param name="Target">The creature.</param>
+/// <param name="Target">The creature, or <see langword="null"/> for a spell that has no target.</param>
 /// <param name="Destroyed">True if it sent the creature to the discard pile.</param>
+/// <param name="Fizzled">True if its creature was gone when it resolved, so it did nothing.</param>
 internal sealed record SpellResult(
-    Side Caster, Side TargetSide, int Slot, CardDefinition Spell, CardDefinition Target, bool Destroyed);
+    Side Caster, Side TargetSide, int Slot, CardDefinition Spell, CardDefinition? Target, bool Destroyed,
+    bool Fizzled = false);
+
+/// <summary>An instant waiting on the stack.</summary>
+/// <param name="Caster">The side that cast it.</param>
+/// <param name="Card">The instant.</param>
+/// <param name="TargetSide">The side its creature belongs to.</param>
+/// <param name="Slot">The creature's slot; unused for an instant with no target.</param>
+/// <param name="Target">The creature it was cast on, or <see langword="null"/> if it has no target.</param>
+internal sealed record StackItem(Side Caster, CardDefinition Card, Side TargetSide, int Slot, CardDefinition? Target);
 
 /// <summary>
 /// A game between the two sides. Each turn the well rises and a card is drawn, the current side
@@ -151,6 +161,7 @@ internal sealed class Match
 {
     private readonly PlayerState _player;
     private readonly PlayerState _opponent;
+    private readonly List<StackItem> _stack = [];
     private int _nextAttackSlot;
     private int _turnsStarted;
 
@@ -213,11 +224,20 @@ internal sealed class Match
     /// <summary>Finds whose slots a card in the current side's hand is played on.</summary>
     /// <param name="handIndex">The card's position in the hand.</param>
     /// <returns>The opponent for a damaging spell; otherwise the current side.</returns>
-    public Side TargetSide(int handIndex) =>
-        this[Current].Hand[handIndex] is { Type: CardType.Spell } spell
-        && (spell.Damage > 0 ? Rules.DamageSpellsTarget : Rules.BonusSpellsTarget) == SpellTarget.Enemy
-            ? Other(Current)
-            : Current;
+    public Side TargetSide(int handIndex) => TargetSideOf(Current, this[Current].Hand[handIndex]);
+
+    /// <summary>Finds whose slots a card is played on, when a side casts it.</summary>
+    /// <param name="caster">The side casting the card.</param>
+    /// <param name="card">The card.</param>
+    /// <returns>The opponent for a damaging spell; otherwise the caster.</returns>
+    public Side TargetSideOf(Side caster, CardDefinition card) =>
+        card.IsSpell && card.NeedsTarget
+        && (card.Damage > 0 ? Rules.DamageSpellsTarget : Rules.BonusSpellsTarget) == SpellTarget.Enemy
+            ? Other(caster)
+            : caster;
+
+    /// <summary>The instants waiting to resolve, oldest first. The last one resolves first.</summary>
+    public IReadOnlyList<StackItem> Stack => _stack;
 
     /// <summary>Checks whether the current side may cast a card from its hand now.</summary>
     /// <param name="handIndex">The card's position in the hand.</param>
@@ -226,15 +246,123 @@ internal sealed class Match
     {
         PlayerState side = this[Current];
         if (Phase != TurnPhase.Play || handIndex < 0 || handIndex >= side.Hand.Count
-            || side.Hand[handIndex].Cost > side.Mana)
+            || side.Hand[handIndex].Cost > side.Mana || side.Hand[handIndex].Type == CardType.Instant)
         {
             return false;
         }
 
-        // A creature needs room; a spell needs something to hit.
-        return side.Hand[handIndex].Type == CardType.Creature
-            ? Array.IndexOf(side.Slots, null) >= 0
-            : Array.Exists(this[TargetSide(handIndex)].Slots, card => card is not null);
+        // A creature needs room; a spell that is cast on a creature needs something to hit.
+        CardDefinition card = side.Hand[handIndex];
+        return card.Type == CardType.Creature ? Array.IndexOf(side.Slots, null) >= 0
+            : !card.NeedsTarget || Array.Exists(this[TargetSide(handIndex)].Slots, c => c is not null);
+    }
+
+    /// <summary>Checks whether a side may cast an instant from its hand now, on either side's turn.</summary>
+    /// <param name="side">The side casting.</param>
+    /// <param name="handIndex">The card's position in that side's hand.</param>
+    /// <returns><see langword="true"/> if the card is an instant, affordable, with a target if it needs one.</returns>
+    public bool CanCastInstant(Side side, int handIndex)
+    {
+        PlayerState caster = this[side];
+        if (Phase == TurnPhase.Over || handIndex < 0 || handIndex >= caster.Hand.Count
+            || caster.Hand[handIndex].Type != CardType.Instant
+            || (Rules.CastingSpendsMana && caster.Hand[handIndex].Cost > caster.Mana))
+        {
+            return false;
+        }
+
+        CardDefinition card = caster.Hand[handIndex];
+        return !card.NeedsTarget
+            || Array.Exists(this[TargetSideOf(side, card)].Slots, c => c is not null);
+    }
+
+    /// <summary>Checks whether a side may cast an instant at a particular slot.</summary>
+    /// <param name="side">The side casting.</param>
+    /// <param name="handIndex">The card's position in that side's hand.</param>
+    /// <param name="slot">The slot of the creature it is cast on; ignored for an instant with no target.</param>
+    /// <returns><see langword="true"/> if <see cref="CastInstant"/> would succeed.</returns>
+    public bool CanCastInstantAt(Side side, int handIndex, int slot)
+    {
+        if (!CanCastInstant(side, handIndex))
+            return false;
+
+        CardDefinition card = this[side].Hand[handIndex];
+        return !card.NeedsTarget
+            || (slot >= 0 && slot < Rules.BoardSlots && this[TargetSideOf(side, card)].Slots[slot] is not null);
+    }
+
+    /// <summary>Casts an instant. It joins the stack and does nothing until <see cref="ResolveStack"/>.</summary>
+    /// <param name="side">The side casting.</param>
+    /// <param name="handIndex">The card's position in that side's hand.</param>
+    /// <param name="slot">The slot of the creature it is cast on; ignored for an instant with no target.</param>
+    /// <returns><see langword="false"/>, changing nothing, if the rules do not allow it.</returns>
+    public bool CastInstant(Side side, int handIndex, int slot)
+    {
+        if (!CanCastInstantAt(side, handIndex, slot))
+            return false;
+
+        PlayerState caster = this[side];
+        CardDefinition card = caster.Hand[handIndex];
+        Side targetSide = TargetSideOf(side, card);
+        CardDefinition? target = card.NeedsTarget ? this[targetSide].Slots[slot] : null;
+        caster.TakeFromHand(handIndex);
+        if (Rules.CastingSpendsMana)
+            caster.Mana -= card.Cost;
+        _stack.Add(new StackItem(side, card, targetSide, card.NeedsTarget ? slot : 0, target));
+        return true;
+    }
+
+    /// <summary>Resolves the newest instant on the stack: last in, first out.</summary>
+    /// <returns>What it did, or <see langword="null"/> if the stack is empty.</returns>
+    public SpellResult? ResolveStack()
+    {
+        if (_stack.Count == 0)
+            return null;
+
+        StackItem item = _stack[^1];
+        _stack.RemoveAt(_stack.Count - 1);
+        PlayerState caster = this[item.Caster];
+        // A game that has ended, or a creature that is gone, leaves the instant with nothing to do.
+        bool gone = Phase == TurnPhase.Over
+            || (item.Target is not null && !ReferenceEquals(this[item.TargetSide].Slots[item.Slot], item.Target));
+        SpellResult result = gone
+            ? new SpellResult(item.Caster, item.TargetSide, item.Slot, item.Card, item.Target, false, Fizzled: true)
+            : Apply(item.Caster, item.Card, item.TargetSide, item.Slot);
+        caster.AddToDiscard(item.Card);
+        LastSpell = result;
+        return result;
+    }
+
+    /// <summary>Does what a sorcery or instant says.</summary>
+    /// <param name="caster">The side that cast it.</param>
+    /// <param name="card">The spell.</param>
+    /// <param name="targetSide">The side its creature belongs to.</param>
+    /// <param name="slot">The creature's slot.</param>
+    /// <returns>What it did.</returns>
+    private SpellResult Apply(Side caster, CardDefinition card, Side targetSide, int slot)
+    {
+        PlayerState owner = this[targetSide];
+        PlayerState self = this[caster];
+        CardDefinition? target = card.NeedsTarget ? owner.Slots[slot] : null;
+        bool destroyed = false;
+        if (card.Damage > 0)
+            destroyed = Hit(owner, slot, card.Damage);
+        else if (card.DefenseBonus > 0)
+            owner.Bonus[slot] += card.DefenseBonus;
+        self.Life += card.Heal;
+        self.ManaWell += card.Mana;
+        self.Mana += card.Mana;
+        for (int i = 0; i < card.Draw; i++)
+        {
+            if (!self.Draw() && Rules.EmptyDeckLoses)
+            {
+                LostByEmptyDeck = true;
+                End(winner: Other(caster));
+                break;
+            }
+        }
+
+        return new SpellResult(caster, targetSide, slot, card, target, destroyed);
     }
 
     /// <summary>Checks whether the current side may cast a card from its hand at a particular slot.</summary>
@@ -243,12 +371,16 @@ internal sealed class Match
     /// <returns><see langword="true"/> if <see cref="Cast"/> would succeed.</returns>
     public bool CanCastAt(int handIndex, int slot)
     {
-        if (!CanCast(handIndex) || slot < 0 || slot >= Rules.BoardSlots)
+        if (!CanCast(handIndex))
             return false;
 
-        return this[Current].Hand[handIndex].Type == CardType.Spell
+        CardDefinition card = this[Current].Hand[handIndex];
+        if (card.IsSpell && !card.NeedsTarget)
+            return true;
+
+        return slot >= 0 && slot < Rules.BoardSlots && (card.IsSpell
             ? this[TargetSide(handIndex)].Slots[slot] is not null
-            : this[Current].Slots[slot] is null;
+            : this[Current].Slots[slot] is null);
     }
 
     /// <summary>Checks whether a creature is waiting out the turn it was cast.</summary>
@@ -274,22 +406,15 @@ internal sealed class Match
         PlayerState side = this[Current];
         Side targetSide = TargetSide(handIndex);
         CardDefinition card = side.Hand[handIndex];
-        bool spell = card.Type == CardType.Spell;
+        bool spell = card.IsSpell;
         side.TakeFromHand(handIndex);
         if (Rules.CastingSpendsMana)
             side.Mana -= card.Cost;
 
         if (spell)
         {
-            PlayerState owner = this[targetSide];
-            CardDefinition target = owner.Slots[slot]!;
-            bool destroyed = false;
-            if (card.Damage > 0)
-                destroyed = Hit(owner, slot, card.Damage);
-            else
-                owner.Bonus[slot] += card.DefenseBonus;
+            LastSpell = Apply(Current, card, targetSide, slot);
             side.AddToDiscard(card);
-            LastSpell = new SpellResult(Current, targetSide, slot, card, target, destroyed);
         }
         else
         {

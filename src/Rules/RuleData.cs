@@ -19,8 +19,13 @@ internal enum CardType
 {
     /// <summary>Stays in a slot, attacking and blocking.</summary>
     Creature,
-    /// <summary>Acts once when cast, then goes to the discard pile.</summary>
-    Spell
+    /// <summary>A sorcery: acts once when cast on its caster's own turn, then goes to the discard pile.</summary>
+    Spell,
+    /// <summary>
+    /// Acts once like a spell, but may be cast at any time. It waits on the stack, where the other side may
+    /// answer it, and the newest card on the stack resolves first.
+    /// </summary>
+    Instant
 }
 
 /// <summary>Which side takes the first turn.</summary>
@@ -143,24 +148,37 @@ internal sealed record CampaignRules(CampaignStep AfterWin, CampaignStep AfterLo
 /// The card's colour, naming a frame in Card/Frames.json. A card with no colour keeps the plain look.
 /// </param>
 /// <param name="Subtype">The kind of creature, shown after its type on a coloured card.</param>
+/// <param name="Heal">The life a spell gives its caster.</param>
+/// <param name="Draw">The cards a spell has its caster draw.</param>
+/// <param name="Mana">The mana a spell adds to its caster's Mana Well, and to the mana they have now.</param>
 internal sealed record CardDefinition(
     string Id, string Name, int Cost, int Attack = 0, int Defense = 0,
     CardType Type = CardType.Creature, int Damage = 0, int DefenseBonus = 0,
-    string? Effect = null, string? Color = null, string? Subtype = null)
+    string? Effect = null, string? Color = null, string? Subtype = null,
+    int Heal = 0, int Draw = 0, int Mana = 0)
 {
+    /// <summary>True for a sorcery or an instant.</summary>
+    public bool IsSpell => Type != CardType.Creature;
+
+    /// <summary>True for a spell that is cast on a creature: one that damages or gives defense.</summary>
+    public bool NeedsTarget => Damage > 0 || DefenseBonus > 0;
+
     /// <summary>Checks that the card has the numbers its type uses, and no others.</summary>
     /// <param name="file">The file naming the card, used in the error message.</param>
     /// <returns>This card.</returns>
     /// <exception cref="InvalidDataException">A number is missing or does not belong.</exception>
     public CardDefinition Validate(string file)
     {
+        int effects = new[] { Damage, DefenseBonus, Heal, Draw, Mana }.Count(number => number > 0);
+        bool noEffects = Damage == 0 && DefenseBonus == 0 && Heal == 0 && Draw == 0 && Mana == 0;
         bool valid = Type == CardType.Creature
-            ? Defense > 0 && Attack >= 0 && Damage == 0 && DefenseBonus == 0
-            : Attack == 0 && Defense == 0 && Damage >= 0 && DefenseBonus >= 0 && (Damage > 0) != (DefenseBonus > 0);
+            ? Defense > 0 && Attack >= 0 && noEffects
+            : Attack == 0 && Defense == 0 && effects == 1
+                && Damage >= 0 && DefenseBonus >= 0 && Heal >= 0 && Draw >= 0 && Mana >= 0;
         return valid && Cost >= 0
             ? this
             : throw new InvalidDataException(
-                $"{file}: card \"{Id}\" needs a defense if it is a creature, or one of damage and defenseBonus if it is a spell.");
+                $"{file}: card \"{Id}\" needs a defense if it is a creature, or exactly one of damage, defenseBonus, heal, draw and mana if it is a sorcery or instant.");
     }
 }
 /// <summary>A set of cards, such as AppData/Set/TheWizard.json.</summary>

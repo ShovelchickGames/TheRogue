@@ -51,6 +51,9 @@ internal sealed class GameBoardScene : IScene
     // The target as it was before the spell, shown until the animation reaches it.
     private (Side Side, int Slot, CardDefinition Card, int Defense)? _struck;
     private TimeSpan _wait;
+    // How long the stack has waited, and where on screen each instant on it came from.
+    private TimeSpan _stackWait;
+    private readonly List<Point> _stackFrom = [];
     // Seconds since the board opened, for the light round the End Turn button.
     private float _clock;
 
@@ -144,8 +147,9 @@ internal sealed class GameBoardScene : IScene
                 StartMatch();
             }
         }
-        else if (PlayersMove)
+        else
         {
+            // Instants may be cast on either side's turn, so the hand answers the pointer all the time.
             if (_dragged is { } hand)
             {
                 if (!input.Held)
@@ -155,10 +159,11 @@ internal sealed class GameBoardScene : IScene
             {
                 Press();
             }
-        }
-        else
-        {
-            Pace(elapsed);
+
+            if (_match.Stack.Count > 0)
+                AdvanceStack(elapsed);
+            else if (!PlayersMove && _dragged is null)
+                Pace(elapsed);
         }
 
         return this;
@@ -167,13 +172,13 @@ internal sealed class GameBoardScene : IScene
     /// <summary>Handles the button going down on the End Turn button or a card in hand.</summary>
     private void Press()
     {
-        _attack = null;
-        _spell = null;
-        _notice = null;
         PlayerState player = _match[Side.Player];
 
         if (CanEndTurn && OverEndTurn(_pointer))
         {
+            _attack = null;
+            _spell = null;
+            _notice = null;
             _wait = TimeSpan.Zero;
             _match.BeginBattle();
             return;
@@ -182,29 +187,47 @@ internal sealed class GameBoardScene : IScene
         if (HandCardAt(_pointer) is not { } i)
             return;
 
+        // What is on screen about the opponent's move stays until a card is picked.
+        _notice = null;
         CardDefinition card = player.Hand[i];
-        if (_match.CanCast(i))
+        if (CanDrag(i))
         {
+            _attack = null;
+            _spell = null;
             _dragged = i;
             _afloat = 0;
             _grab = _pointer - HandBounds(i, player.Hand.Count).Location;
         }
-        else
+        else if (card.Type != CardType.Instant && PlayersMove)
         {
+            _attack = null;
+            _spell = null;
             _notice = card.Cost > player.Mana
                 ? Fill(_settings.Text.TooExpensive, ("card", card.Name), ("cost", card.Cost))
-                : card.Type == CardType.Spell
+                : card.IsSpell
                     ? Fill(card.Damage > 0 ? _settings.Text.NoTarget : _settings.Text.NoAlly, ("card", card.Name))
                 : _settings.Text.BoardFull;
         }
     }
+
+    /// <summary>Checks whether a card in the player's hand can be picked up now.</summary>
+    /// <param name="index">The card's position in the hand.</param>
+    /// <returns>True for an instant that can be cast, or any card the player can cast on their own turn.</returns>
+    private bool CanDrag(int index) => _match[Side.Player].Hand[index].Type == CardType.Instant
+        ? _match.CanCastInstant(Side.Player, index)
+        : PlayersMove && _animation is null && _match.Stack.Count == 0 && _match.CanCast(index);
 
     /// <summary>Casts the dragged card if it was let go over a valid slot; otherwise it returns to the hand.</summary>
     /// <param name="hand">The card's position in the hand.</param>
     private void Drop(int hand)
     {
         _dragged = null;
-        if (TargetSlot(hand) is { } slot)
+        if (TargetSlot(hand) is not { } slot)
+            return;
+
+        if (_match[Side.Player].Hand[hand].Type == CardType.Instant)
+            CastInstant(hand, slot);
+        else
             Cast(hand, slot);
     }
 
@@ -222,7 +245,7 @@ internal sealed class GameBoardScene : IScene
         int count = _match[caster].Hand.Count;
         CardDefinition card = _match[caster].Hand[hand];
         Side target = _match.TargetSide(hand);
-        CardDefinition? targetCard = _match[target].CardAt(slot);
+        CardDefinition? targetCard = card.NeedsTarget || !card.IsSpell ? _match[target].CardAt(slot) : null;
         int defense = _match[target].DefenseAt(slot);
 
         _match.Cast(hand, slot);
@@ -234,32 +257,116 @@ internal sealed class GameBoardScene : IScene
         }
 
         _spell = _match.LastSpell;
-        if (card.Effect is { } file && targetCard is not null)
-        {
-            // The opponent's hand is not shown, so their spells leave from one place.
-            Point from = caster == Side.Player
-                ? RaisedBounds(hand, count).Center
-                : new Point(Layout.OpponentCastX, Layout.OpponentCastY);
-            SpellEffect effect = _data.Load<SpellEffect>(file).Validate(file);
-            _animation = new SpellAnimation(effect, from.ToVector2(), SlotBounds(target, slot).Center.ToVector2(),
-                image => _data.LoadTexture(_device, image),
-                effect.ImpactSound is { } sound ? _data.LoadSound(sound) : null);
-            _struck = (target, slot, targetCard, defense);
-        }
-
+        // The opponent's hand is not shown, so their spells leave from one place.
+        Point from = caster == Side.Player
+            ? RaisedBounds(hand, count).Center
+            : new Point(Layout.OpponentCastX, Layout.OpponentCastY);
+        StartEffect(card, from, target, slot, targetCard, defense);
         return true;
     }
 
+    /// <summary>Casts one of the player's instants. It waits on the stack until the stack resolves.</summary>
+    /// <param name="hand">The card's position in the hand.</param>
+    /// <param name="slot">The slot of the creature it is cast on.</param>
+    private void CastInstant(int hand, int slot)
+    {
+        int count = _match[Side.Player].Hand.Count;
+        Point from = RaisedBounds(hand, count).Center;
+        if (!_match.CastInstant(Side.Player, hand, slot))
+            return;
+
+        _stackFrom.Add(from);
+        _stackWait = TimeSpan.Zero;
+        if (hand < _raise.Count)
+        {
+            _raise.RemoveAt(hand);
+            _hovered = null;
+        }
+    }
+
+    /// <summary>
+    /// Lets the stack wait, then resolves its newest instant. Every new instant starts the wait again, so the
+    /// other side may answer.
+    /// </summary>
+    /// <param name="elapsed">Time since the previous update.</param>
+    private void AdvanceStack(TimeSpan elapsed)
+    {
+        // Nothing resolves while a card is being dragged, or under an attack that is still being shown.
+        if (_dragged is not null)
+        {
+            _stackWait = TimeSpan.Zero;
+            return;
+        }
+
+        _stackWait += elapsed;
+        if (_stackWait < TimeSpan.FromSeconds(_settings.Timing.StackSeconds))
+            return;
+
+        _stackWait = TimeSpan.Zero;
+        StackItem item = _match.Stack[^1];
+        Point from = _stackFrom.Count > 0 ? _stackFrom[^1] : new Point(Layout.OpponentCastX, Layout.OpponentCastY);
+        if (_stackFrom.Count > 0)
+            _stackFrom.RemoveAt(_stackFrom.Count - 1);
+        int defense = item.Target is not null ? _match[item.TargetSide].DefenseAt(item.Slot) : 0;
+        _attack = null;
+        _spell = _match.ResolveStack();
+        if (_spell is { Fizzled: false })
+            StartEffect(item.Card, from, item.TargetSide, item.Slot, item.Target, defense);
+    }
+
+    /// <summary>Starts a spell's animation, if its card has one and there is a creature to hit.</summary>
+    /// <param name="card">The spell.</param>
+    /// <param name="from">Where it leaves from, in design pixels.</param>
+    /// <param name="target">The side of the creature it hits.</param>
+    /// <param name="slot">The creature's slot.</param>
+    /// <param name="targetCard">The creature, or <see langword="null"/> for a spell with no target.</param>
+    /// <param name="defense">The creature's defense before the spell.</param>
+    private void StartEffect(CardDefinition card, Point from, Side target, int slot, CardDefinition? targetCard,
+        int defense)
+    {
+        if (card.Effect is not { } file || targetCard is null)
+            return;
+
+        SpellEffect effect = _data.Load<SpellEffect>(file).Validate(file);
+        _animation = new SpellAnimation(effect, from.ToVector2(), SlotBounds(target, slot).Center.ToVector2(),
+            image => _data.LoadTexture(_device, image),
+            effect.ImpactSound is { } sound ? _data.LoadSound(sound) : null);
+        _struck = (target, slot, targetCard, defense);
+    }
+
+    /// <summary>The side whose slots the player's card in hand is cast on.</summary>
+    /// <param name="hand">The card's position in the hand.</param>
+    private Side TargetRow(int hand) =>
+        _match.TargetSideOf(Side.Player, _match[Side.Player].Hand[hand]);
+
+    /// <summary>Checks whether the player's card in hand can be cast at a slot.</summary>
+    /// <param name="hand">The card's position in the hand.</param>
+    /// <param name="slot">The slot.</param>
+    private bool CanCastAt(int hand, int slot) => _match[Side.Player].Hand[hand].Type == CardType.Instant
+        ? _match.CanCastInstantAt(Side.Player, hand, slot)
+        : PlayersMove && _match.CanCastAt(hand, slot);
+
     /// <summary>Finds the slot under the pointer that can take a card.</summary>
     /// <param name="hand">The card's position in the hand.</param>
-    /// <returns>The slot, or <see langword="null"/> if the pointer is not over a valid one.</returns>
+    /// <returns>
+    /// The slot, or <see langword="null"/> if the pointer is not over a valid one. A spell with no target goes
+    /// anywhere on the player's row of slots, which counts as slot zero.
+    /// </returns>
     private int? TargetSlot(int hand)
     {
-        Side row = _match.TargetSide(hand);
+        CardDefinition card = _match[Side.Player].Hand[hand];
+        if (card.IsSpell && !card.NeedsTarget)
+        {
+            Rectangle first = SlotBounds(Side.Player, 0);
+            Rectangle last = SlotBounds(Side.Player, _match.Rules.BoardSlots - 1);
+            return Rectangle.Union(first, last).Contains(_pointer) && CanCastAt(hand, 0) ? 0 : null;
+        }
+
+        Side row = TargetRow(hand);
         for (int slot = 0; slot < _match.Rules.BoardSlots; slot++)
         {
             if (SlotBounds(row, slot).Contains(_pointer))
-                return _match.CanCastAt(hand, slot) ? slot : null;
+                return CanCastAt(hand, slot) ? slot : null;
         }
 
         return null;
@@ -362,6 +469,7 @@ internal sealed class GameBoardScene : IScene
 
         Text(Message(), new Vector2(_settings.DesignWidth / 2, Layout.MessageY), Style.MessageTextSize, colors.Text);
         DrawEndTurn();
+        DrawStack();
         DrawDragged();
         _animation?.Draw(_sprites, _pixel);
         if (_match.Winner is { } winner)
@@ -387,11 +495,16 @@ internal sealed class GameBoardScene : IScene
         // The result is told once the spell has landed.
         if (_spell is { } spell && _animation is not { Impacted: false })
         {
-            string template = spell.Spell.Damage == 0 ? text.SpellShields
+            CardDefinition card = spell.Spell;
+            string template = spell.Fizzled ? text.SpellFizzles
+                : card.Heal > 0 ? text.SpellHeals
+                : card.Draw > 0 ? text.SpellDraws
+                : card.Mana > 0 ? text.SpellMana
+                : card.Damage == 0 ? text.SpellShields
                 : spell.Destroyed ? text.SpellDestroys
                 : text.SpellHits;
-            return Fill(template, ("card", spell.Spell.Name), ("damage", spell.Spell.Damage),
-                ("bonus", spell.Spell.DefenseBonus), ("target", spell.Target.Name));
+            return Fill(template, ("card", card.Name), ("damage", card.Damage), ("bonus", card.DefenseBonus),
+                ("heal", card.Heal), ("draw", card.Draw), ("mana", card.Mana), ("target", spell.Target?.Name ?? ""));
         }
 
         if (_match.Current == Side.Opponent)
@@ -401,7 +514,7 @@ internal sealed class GameBoardScene : IScene
         if (_dragged is { } hand && PlayersMove)
         {
             CardDefinition chosen = _match[Side.Player].Hand[hand];
-            string prompt = chosen.Type != CardType.Spell ? text.ChooseSlot
+            string prompt = !chosen.IsSpell ? text.ChooseSlot
                 : chosen.Damage > 0 ? text.ChooseTarget
                 : text.ChooseAlly;
             return Fill(prompt, ("card", chosen.Name));
@@ -463,7 +576,8 @@ internal sealed class GameBoardScene : IScene
     private void DrawSlots(Side side)
     {
         BoardColors colors = _settings.Colors;
-        (Side Row, int? Slot)? target = _dragged is { } hand ? (_match.TargetSide(hand), TargetSlot(hand)) : null;
+        (Side Row, int? Slot)? target = _dragged is { } hand && _match[Side.Player].Hand[hand] is { NeedsTarget: true } or { IsSpell: false }
+            ? (TargetRow(hand), TargetSlot(hand)) : null;
         for (int slot = 0; slot < _match.Rules.BoardSlots; slot++)
         {
             Rectangle bounds = SlotBounds(side, slot);
@@ -523,7 +637,9 @@ internal sealed class GameBoardScene : IScene
     private void DrawHandCard(int index, Rectangle bounds)
     {
         CardDefinition card = _match[Side.Player].Hand[index];
-        bool dimmed = PlayersMove && !_match.CanCast(index);
+        bool dimmed = card.Type == CardType.Instant
+            ? !_match.CanCastInstant(Side.Player, index)
+            : !PlayersMove ? false : !_match.CanCast(index);
         CardColors colors = _settings.Colors.Card;
         DrawCard(bounds, card, card.Defense, dimmed ? colors.Dimmed : colors.Face,
             selected: _dragged == index);
@@ -670,7 +786,7 @@ internal sealed class GameBoardScene : IScene
         CardColors colors = _settings.Colors.Card;
         CardStyle style = Style.Card;
         BoardText text = _settings.Text;
-        bool spell = card.Type == CardType.Spell;
+        bool spell = card.IsSpell;
         Color accent = spell ? colors.SpellAccent : colors.CreatureAccent;
         Color main = face == colors.Dimmed ? colors.Muted : colors.Text;
 
@@ -696,9 +812,7 @@ internal sealed class GameBoardScene : IScene
         int bottom = bounds.Bottom - style.BottomMargin - style.NameLineHeight;
         if (spell)
         {
-            string summary = card.Damage > 0
-                ? Fill(text.DamageSummary, ("damage", card.Damage))
-                : Fill(text.BonusSummary, ("bonus", card.DefenseBonus));
+            string summary = SpellSummary(card);
             // Under the room for a two line name, so that descriptions line up from card to card.
             y = bounds.Y + style.TypeTop + style.DetailLineHeight + style.DescriptionGap
                 + style.NameLines * style.NameLineHeight;
@@ -759,7 +873,7 @@ internal sealed class GameBoardScene : IScene
 
         float scale = bounds.Width / frame.Width;
         Color ink = Multiply(frame.TextColor, tint);
-        bool spell = card.Type == CardType.Spell;
+        bool spell = card.IsSpell;
 
         // Frame positions are baselines, as in an SVG; the font draws from the top of the line.
         Vector2 Top(float x, float baseline, float size) =>
@@ -774,15 +888,17 @@ internal sealed class GameBoardScene : IScene
             Top(cost.X, cost.Y, cost.Size) + new Vector2(0, cost.Size * scale * 0.5f), cost.Size * scale, ink);
 
         FrameLine type = frame.Type;
-        string kind = spell ? "SPELL" : card.Subtype is { } subtype ? $"CREATURE - {subtype.ToUpperInvariant()}" : "CREATURE";
+        BoardText words = _settings.Text;
+        string kind = card.Type == CardType.Instant ? words.FrameInstant
+            : spell ? words.FrameSorcery
+            : card.Subtype is { } subtype ? $"{words.FrameCreature} - {subtype.ToUpperInvariant()}"
+            : words.FrameCreature;
         _cardFont.DrawLeft(_sprites, kind, Top(type.X, type.Y, type.Size), type.Size * scale, ink, type.MaxWidth * scale);
 
         if (spell)
         {
             BoardText text = _settings.Text;
-            string summary = card.Damage > 0
-                ? Fill(text.DamageSummary, ("damage", card.Damage))
-                : Fill(text.BonusSummary, ("bonus", card.DefenseBonus));
+            string summary = SpellSummary(card);
             FrameRules rules = frame.Rules;
             int row = 0;
             foreach (string line in WrapRules(summary, rules))
@@ -845,8 +961,40 @@ internal sealed class GameBoardScene : IScene
     private static Color Multiply(Color color, Color tint) => new(
         color.R * tint.R / 255, color.G * tint.G / 255, color.B * tint.B / 255, color.A * tint.A / 255);
 
+    /// <summary>Says what a spell does, in the words of the board.</summary>
+    /// <param name="card">The spell.</param>
+    /// <returns>One line of rules text.</returns>
+    private string SpellSummary(CardDefinition card)
+    {
+        BoardText text = _settings.Text;
+        return card.Damage > 0 ? Fill(text.DamageSummary, ("damage", card.Damage))
+            : card.DefenseBonus > 0 ? Fill(text.BonusSummary, ("bonus", card.DefenseBonus))
+            : card.Heal > 0 ? Fill(text.HealSummary, ("heal", card.Heal))
+            : card.Draw > 0 ? Fill(text.DrawSummary, ("draw", card.Draw))
+            : Fill(text.ManaSummary, ("mana", card.Mana));
+    }
+
+    /// <summary>Draws the instants waiting on the stack, the newest on top, in the middle of the board.</summary>
+    private void DrawStack()
+    {
+        IReadOnlyList<StackItem> stack = _match.Stack;
+        if (stack.Count == 0)
+            return;
+
+        StackStyle style = Style.Stack;
+        int middle = _settings.DesignWidth / 2;
+        int left = middle - (style.CardWidth + style.Step * (stack.Count - 1)) / 2;
+        int top = _settings.DesignHeight / 2 - style.CardHeight / 2;
+        for (int i = 0; i < stack.Count; i++)
+        {
+            var bounds = new Rectangle(left + i * style.Step, top, style.CardWidth, style.CardHeight);
+            Glow(bounds, Style.Corners.Card);
+            DrawCard(bounds, stack[i].Card, 0, _settings.Colors.Card.Face);
+        }
+    }
+
     /// <summary>True while the player may end the turn.</summary>
-    private bool CanEndTurn => PlayersMove && _animation is null;
+    private bool CanEndTurn => PlayersMove && _animation is null && _match.Stack.Count == 0;
 
     /// <summary>True while the player may still cast a card.</summary>
     private bool HasMoves => PlayersMove
