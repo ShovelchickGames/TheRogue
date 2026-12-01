@@ -1,0 +1,27 @@
+# The Making of The Rogue
+
+A running, human-readable story of how the game gets built: what we decided, what we tried, what broke, and why things look the way they do. It is not a changelog (see [CHANGELOG](../CHANGELOG.md) for releases) and not a raw commit log. Think of it as a developer diary you could hand to a curious player.
+
+## Chapters
+
+| # | Date | Chapter | Summary |
+| --- | --- | --- | --- |
+| 001 | 2026-12-01 | [Setting up from The Wizard](001-setup.md) | The Wizard's engine and content come across under the new name. |
+
+> Add a new row at the bottom of this table whenever you add a chapter.
+
+## How to add a chapter
+
+1. Copy [`_TEMPLATE.md`](_TEMPLATE.md) to `NNN-short-slug.md` in this folder. `NNN` is the next three-digit number, and the slug is lowercase with hyphens, for example `002-first-card-on-screen.md`.
+2. Fill it in. Keep it readable: short paragraphs, plain language, and a clear "what changed / why" for each chapter.
+3. Put images, screenshots, GIFs, diagrams and other attachments in `assets/NNN-short-slug/` (same name as the chapter, without `.md`). Link to them with relative paths and give every image alt text.
+4. Add the chapter to the table above.
+
+### Conventions
+
+- **One chapter per meaningful step**, such as a feature, a milestone, a notable decision or a problem worth remembering. Small tweaks can be added to the latest chapter instead of getting their own.
+- **Chapters are dated and numbered, and never renumbered.** If something later changes, add a new chapter or an "Update" note instead of rewriting history.
+- **The last chapter of the game is "What carries forward":** what the next game in the series should take from this one.
+- **Be honest about verification.** Say what was actually run or seen, and what was not.
+- **Never include secrets**, personal data or machine-specific paths.
+- Keep binaries reasonable in size. Prefer PNG or WebP for stills and short GIFs or MP4s for motion.
