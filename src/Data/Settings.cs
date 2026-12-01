@@ -203,6 +203,8 @@ internal sealed record FloatStyle(
 /// <param name="Result">The end of game overlay.</param>
 /// <param name="Glow">The size and strength of a glow.</param>
 /// <param name="Sleep">The animation over a sleeping creature.</param>
+/// <param name="Float">How a dragged card floats.</param>
+/// <param name="EndTurn">The round End Turn button and its light.</param>
 internal sealed record BoardStyle(
     int MessageTextSize,
     int DividerThickness,
@@ -214,7 +216,8 @@ internal sealed record BoardStyle(
     ResultStyle Result,
     GlowStyle Glow,
     SleepStyle Sleep,
-    FloatStyle Float);
+    FloatStyle Float,
+    EndTurnStyle EndTurn);
 
 /// <summary>A soft light around a card or slot.</summary>
 /// <param name="Size">How far it spreads, in design pixels.</param>
@@ -422,6 +425,20 @@ internal sealed record CardStyle(
 /// <param name="TextMargin">The space kept clear on each side.</param>
 internal sealed record ButtonStyle(int TextSize, int TextMargin);
 
+/// <summary>The round End Turn button.</summary>
+/// <param name="TextSize">The size of the two lines of words.</param>
+/// <param name="LineHeight">The distance between the two lines.</param>
+/// <param name="BorderWidth">The thickness of the circle's line.</param>
+/// <param name="DimmedOpacityFraction">How strongly the button shows when it is dimmed.</param>
+/// <param name="LightSeconds">How long the light takes to go once round.</param>
+/// <param name="LightSegments">How many pieces make up the light and its tail.</param>
+/// <param name="LightStepDegrees">The angle between pieces.</param>
+/// <param name="LightSize">The size of a piece.</param>
+/// <param name="LightGap">The space between the circle and the light.</param>
+internal sealed record EndTurnStyle(
+    int TextSize, int LineHeight, int BorderWidth, float DimmedOpacityFraction, float LightSeconds,
+    int LightSegments, float LightStepDegrees, int LightSize, int LightGap);
+
 /// <summary>The end of game overlay.</summary>
 /// <param name="OverlayOpacityFraction">How strongly the board is shaded.</param>
 /// <param name="TitleTextSize">The Victory or Defeat heading.</param>
@@ -484,6 +501,7 @@ internal sealed record CardColors(
 /// <param name="SlotWidth">The width of a slot.</param>
 /// <param name="SlotHeight">The height of a slot.</param>
 /// <param name="SlotGap">The space between slots.</param>
+/// <param name="SlotsLeft">The left edge of the first slot in each row.</param>
 /// <param name="OpponentSlotsY">The top of the opponent's slots.</param>
 /// <param name="PlayerSlotsY">The top of the player's slots.</param>
 /// <param name="HandShownFraction">How much of a card in hand shows at the window's lower edge.</param>
@@ -504,6 +522,7 @@ internal sealed record BoardLayout(
     int SlotWidth,
     int SlotHeight,
     int SlotGap,
+    int SlotsLeft,
     int OpponentSlotsY,
     int PlayerSlotsY,
     float HandShownFraction,
@@ -544,8 +563,7 @@ internal sealed record BoardTiming(float OpponentActionSeconds, float AttackSeco
 /// <param name="Mana">Mana left and the well, when casting spends mana.</param>
 /// <param name="Deck">Cards left in a deck.</param>
 /// <param name="Discard">Cards in a discard pile.</param>
-/// <param name="EndTurn">The End Turn button.</param>
-/// <param name="EndTurnTip">What the End Turn button says when the pointer rests on it.</param>
+/// <param name="EndTurn">The End Turn button, its two lines split by a line break.</param>
 /// <param name="PlayAgain">The Play Again button.</param>
 /// <param name="NextBattle">The button after a win with another opponent waiting.</param>
 /// <param name="YourTurn">The prompt on the player's turn.</param>
@@ -580,7 +598,6 @@ internal sealed record BoardText(
     string Deck,
     string Discard,
     string EndTurn,
-    string EndTurnTip,
     string PlayAgain,
     string NextBattle,
     string YourTurn,

@@ -51,6 +51,8 @@ internal sealed class GameBoardScene : IScene
     // The target as it was before the spell, shown until the animation reaches it.
     private (Side Side, int Slot, CardDefinition Card, int Defense)? _struck;
     private TimeSpan _wait;
+    // Seconds since the board opened, for the light round the End Turn button.
+    private float _clock;
 
     /// <summary>Loads the board and starts a new game.</summary>
     /// <param name="device">The graphics device to draw with.</param>
@@ -123,6 +125,7 @@ internal sealed class GameBoardScene : IScene
         FadeSleepers((float)elapsed.TotalSeconds);
         RaiseHand((float)elapsed.TotalSeconds);
         _afloat = _dragged is null ? 0 : _afloat + (float)elapsed.TotalSeconds;
+        _clock += (float)elapsed.TotalSeconds;
         // Play waits while a spell is on its way, so the board does not move under it.
         if (_animation is { } animation)
         {
@@ -169,7 +172,7 @@ internal sealed class GameBoardScene : IScene
         _notice = null;
         PlayerState player = _match[Side.Player];
 
-        if (Layout.EndTurnButton.Bounds.Contains(_pointer))
+        if (CanEndTurn && OverEndTurn(_pointer))
         {
             _wait = TimeSpan.Zero;
             _match.BeginBattle();
@@ -358,19 +361,7 @@ internal sealed class GameBoardScene : IScene
         DrawSleepers();
 
         Text(Message(), new Vector2(_settings.DesignWidth / 2, Layout.MessageY), Style.MessageTextSize, colors.Text);
-        if (PlayersMove && _animation is null)
-        {
-            Rectangle end = Layout.EndTurnButton.Bounds;
-            DrawButton(end, _settings.Text.EndTurn);
-            if (end.Contains(_pointer))
-            {
-                // The button's label is only an arrow, so it says what it does while the pointer rests on it.
-                string tip = _settings.Text.EndTurnTip;
-                float width = _font.Width(tip, Style.Button.TextSize);
-                Text(tip, new Vector2(end.X - Style.Button.TextMargin - width / 2, end.Center.Y),
-                    Style.Button.TextSize, colors.Text);
-            }
-        }
+        DrawEndTurn();
         DrawDragged();
         _animation?.Draw(_sprites, _pixel);
         if (_match.Winner is { } winner)
@@ -854,6 +845,60 @@ internal sealed class GameBoardScene : IScene
     private static Color Multiply(Color color, Color tint) => new(
         color.R * tint.R / 255, color.G * tint.G / 255, color.B * tint.B / 255, color.A * tint.A / 255);
 
+    /// <summary>True while the player may end the turn.</summary>
+    private bool CanEndTurn => PlayersMove && _animation is null;
+
+    /// <summary>True while the player may still cast a card.</summary>
+    private bool HasMoves => PlayersMove
+        && Enumerable.Range(0, _match[Side.Player].Hand.Count).Any(_match.CanCast);
+
+    /// <summary>Checks whether a point is on the round End Turn button.</summary>
+    /// <param name="point">The point, in design pixels.</param>
+    /// <returns>True if the point is inside the circle.</returns>
+    private bool OverEndTurn(Point point)
+    {
+        Rectangle box = Layout.EndTurnButton.Bounds;
+        return Vector2.Distance(point.ToVector2(), box.Center.ToVector2()) <= box.Width / 2f;
+    }
+
+    /// <summary>
+    /// Draws the round End Turn button. It is dimmed unless the player has nothing left to cast, and a light
+    /// goes round it whenever the turn can be ended.
+    /// </summary>
+    private void DrawEndTurn()
+    {
+        BoardColors colors = _settings.Colors;
+        EndTurnStyle style = Style.EndTurn;
+        Rectangle box = Layout.EndTurnButton.Bounds;
+        bool canEnd = CanEndTurn;
+        float strength = canEnd && !HasMoves ? 1 : style.DimmedOpacityFraction;
+
+        _rounded.Fill(_sprites, box, box.Width / 2, colors.Button * strength);
+        _rounded.Outline(_sprites, box, box.Width / 2, style.BorderWidth, colors.ButtonText * strength);
+        string[] lines = _settings.Text.EndTurn.Split('\n');
+        float top = box.Center.Y - (lines.Length - 1) * style.LineHeight / 2f;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            Text(lines[i], new Vector2(box.Center.X, top + i * style.LineHeight), style.TextSize,
+                colors.ButtonText * strength, box.Width - 2 * style.BorderWidth);
+        }
+
+        if (!canEnd)
+            return;
+
+        // On the circle itself: the middle of its line, plus any gap the file asks for.
+        float radius = box.Width / 2f - style.BorderWidth / 2f + style.LightGap;
+        float head = _clock / Math.Max(style.LightSeconds, 0.001f) * MathHelper.TwoPi;
+        for (int i = 0; i < style.LightSegments; i++)
+        {
+            float angle = head - MathHelper.ToRadians(i * style.LightStepDegrees);
+            Vector2 at = box.Center.ToVector2() + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * radius;
+            float fade = 1 - i / (float)style.LightSegments;
+            _sprites.Draw(_pixel, at, null, colors.Glow * fade, 0, new Vector2(0.5f), style.LightSize * (0.4f + 0.6f * fade),
+                SpriteEffects.None, 0);
+        }
+    }
+
     /// <summary>Draws the end of game overlay and its button.</summary>
     /// <param name="winner">The side that won.</param>
     private void DrawResult(Side winner)
@@ -892,9 +937,8 @@ internal sealed class GameBoardScene : IScene
     private Rectangle SlotBounds(Side side, int slot)
     {
         int count = _match.Rules.BoardSlots;
-        int row = count * Layout.SlotWidth + (count - 1) * Layout.SlotGap;
         return new Rectangle(
-            (_settings.DesignWidth - row) / 2 + slot * (Layout.SlotWidth + Layout.SlotGap),
+            Layout.SlotsLeft + slot * (Layout.SlotWidth + Layout.SlotGap),
             side == Side.Player ? Layout.PlayerSlotsY : Layout.OpponentSlotsY,
             Layout.SlotWidth, Layout.SlotHeight);
     }
@@ -923,7 +967,7 @@ internal sealed class GameBoardScene : IScene
         return Matrix.CreateScale(scale, scale, 1) * Matrix.CreateTranslation(offset.X, offset.Y, 0);
     }
 
-    // A centred row of cards that overlap once they no longer fit side by side.
+    // A row of cards, centred under the slots, that overlap once they no longer fit side by side.
     /// <summary>Locates one card in a centred row.</summary>
     /// <param name="index">The card's position in the row.</param>
     /// <param name="count">The number of cards in the row.</param>
@@ -936,7 +980,10 @@ internal sealed class GameBoardScene : IScene
         float step = width + Layout.HandGap;
         if (count > 1)
             step = Math.Min(step, (Layout.HandMaxWidth - width) / (float)(count - 1));
-        float left = (_settings.DesignWidth - (width + step * (count - 1))) / 2;
+        // The hand is centred under the slots, wherever they are.
+        int slots = _match.Rules.BoardSlots;
+        float middle = Layout.SlotsLeft + (slots * Layout.SlotWidth + (slots - 1) * Layout.SlotGap) / 2f;
+        float left = middle - (width + step * (count - 1)) / 2;
         return new Rectangle((int)(left + index * step), y, width, height);
     }
 

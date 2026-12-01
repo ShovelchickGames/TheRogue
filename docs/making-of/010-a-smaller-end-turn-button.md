@@ -16,6 +16,9 @@ Replace the wide "End Turn" button with a compact ">" button, and use the room i
 - **Update:** the how-to prompts at the top of the board (`yourTurn`, `chooseSlot`, `chooseTarget`, `chooseAlly`) are now empty in `GameBoard.json`. The line still tells what happened (a hit, a block, whose turn it is, why a card cannot be cast).
 - **Update:** with that space free the slots grew again, to 158×221 with a 10-pixel gap, and the raised hand rests on the window's edge.
 - **Update:** the board's window opens at 1200×700 (`windowWidth` and `windowHeight` in `AppData/Game/Game.json`). The intros and title stay at 1000×700.
+- **Update:** the button is now a circle with END over TURN (the ">" and its tooltip are gone). It has three states: dimmed with no light when the turn cannot be ended (not the player's turn, or an animation is running); dimmed with a light going round it when the turn can be ended but a card can still be cast; full brightness with the light when nothing more can be cast. "Can still be cast" is `Match.CanCast` for any card in the hand. Size, text, dimming and the light's speed, length and size are in `GameBoard.json` (`layout.endTurnButton`, `style.endTurn`, `text.endTurn`).
+- **Update:** the button is 25% smaller (63×63) and sits at the window's right edge. The light runs on the circle's own line. The slots grew to 171×239 with a 12-pixel gap, and a new `slotsLeft` in `GameBoard.json` sets where each row starts, since the rows are no longer centered. The opponent's row sits higher.
+- **Update:** the hand is centered under the slots (the middle of the slots row, from `slotsLeft`, slot width and gap), and stays centered as cards come and go. The shift is not animated.
 - The README at the root was rewritten to describe The Rogue.
 
 ## Decisions and trade-offs
@@ -33,9 +36,21 @@ The first picture is a test board drawn by a throwaway program. The second is th
 
 ![The board at 1200x700 with bigger slots and no prompt line](assets/010-a-smaller-end-turn-button/board-1200x700.png)
 
+The three states of the End Turn button, in order: cannot end, can end with moves left, nothing left to do.
+
+![Cannot end the turn](assets/010-a-smaller-end-turn-button/end-turn-a.png)
+![Can end, moves left](assets/010-a-smaller-end-turn-button/end-turn-b.png)
+![Nothing left to do](assets/010-a-smaller-end-turn-button/end-turn-c.png)
+
+![The board with the larger slots and the small button at the right edge](assets/010-a-smaller-end-turn-button/board-bigger-slots.png)
+![A close-up of the button at full brightness with its light on the circle](assets/010-a-smaller-end-turn-button/end-turn-closeup.png)
+
+The slots can't grow much more because of the raised hand: the player's row now ends 28 design pixels below where a raised hand begins, so a raised hand covers the bottom of those cards. Making the hand cards smaller or letting the hand rise less would free more.
+
 ## Verification
 
 - All 48 tests passed. Published for `osx-arm64`, and a fresh copy (the executable and `AppData.pak` only) unpacked and started without an error.
+- The three button states were drawn by a throwaway program from a fresh copy's data. The light was only seen as still frames, not as motion.
 - Not checked: clicking the button, a real match, and Windows.
 
 ## What's next

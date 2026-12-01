@@ -35,11 +35,12 @@
     "shadow": "#000000"
   },
   "layout": {
-    "slotWidth": 158,
-    "slotHeight": 221,
-    "slotGap": 10,
-    "opponentSlotsY": 122,
-    "playerSlotsY": 372,
+    "slotWidth": 171,
+    "slotHeight": 239,
+    "slotGap": 12,
+    "slotsLeft": 265,
+    "opponentSlotsY": 112,
+    "playerSlotsY": 369,
     "handShownFraction": 0.5,
     "handRaisedMargin": 0,
     "handCardWidth": 100,
@@ -52,7 +53,7 @@
     "sidePanelX": 20,
     "sidePanelWidth": 220,
     "portraitSize": 170,
-    "endTurnButton": { "x": 1170, "y": 332, "width": 56, "height": 56 },
+    "endTurnButton": { "x": 1205, "y": 329, "width": 63, "height": 63 },
     "playAgainButton": { "x": 540, "y": 420, "width": 200, "height": 60 }
   },
   "style": {
@@ -94,6 +95,17 @@
       "readyDrop": 3
     },
     "button": { "textSize": 24, "textMargin": 8 },
+    "endTurn": {
+      "textSize": 15,
+      "lineHeight": 17,
+      "borderWidth": 3,
+      "dimmedOpacityFraction": 0.4,
+      "lightSeconds": 2.2,
+      "lightSegments": 18,
+      "lightStepDegrees": 6,
+      "lightSize": 5,
+      "lightGap": 0
+    },
     "float": {
       "liftSeconds": 0.15,
       "scale": 1.08,
@@ -138,8 +150,7 @@
     "mana": "Mana {value} / {well}",
     "deck": "Deck {value}",
     "discard": "Discard {value}",
-    "endTurn": ">",
-    "endTurnTip": "End turn",
+    "endTurn": "END\nTURN",
     "playAgain": "Play Again",
     "nextBattle": "Next Battle",
     "yourTurn": "",
