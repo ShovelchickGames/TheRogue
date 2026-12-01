@@ -159,6 +159,7 @@ internal sealed record FontGlyph(int Code, int X, int Y, int Width, float Advanc
 /// <summary>AppData/GameBoard/GameBoard.json. Positions are in pixels of the design size.</summary>
 /// <param name="Font">The font file.</param>
 /// <param name="CardFont">The font file for words on cards.</param>
+/// <param name="CardFrames">The file naming the coloured card frames and where words go on them.</param>
 /// <param name="DesignWidth">The width the layout is made for.</param>
 /// <param name="DesignHeight">The height the layout is made for.</param>
 /// <param name="Colors">The board's colours.</param>
@@ -169,6 +170,7 @@ internal sealed record FontGlyph(int Code, int X, int Y, int Width, float Advanc
 internal sealed record BoardSettings(
     string Font,
     string CardFont,
+    string CardFrames,
     int DesignWidth,
     int DesignHeight,
     BoardColors Colors,
@@ -604,3 +606,51 @@ internal sealed record BoardText(
     string Defeat,
     string OutOfLife,
     string OutOfCards);
+
+/// <summary>A line of words on a card frame, in frame units.</summary>
+/// <param name="X">The left edge, or the middle for a number that is centred.</param>
+/// <param name="Y">The baseline.</param>
+/// <param name="Size">The text size.</param>
+/// <param name="MaxWidth">The width the words shrink to fit; zero for no limit.</param>
+internal sealed record FrameLine(float X, float Y, float Size, float MaxWidth = 0);
+
+/// <summary>Where a card's rules text goes on a frame, in frame units.</summary>
+/// <param name="X">The left edge.</param>
+/// <param name="Y">The first baseline.</param>
+/// <param name="Size">The text size.</param>
+/// <param name="LineHeight">The distance between baselines.</param>
+/// <param name="MaxWidth">The width of a full line.</param>
+/// <param name="CutoutX">The left edge of the notch in the frame's lower right corner.</param>
+/// <param name="CutoutTop">The top of that notch.</param>
+/// <param name="CutoutGap">The space kept clear beside the notch.</param>
+internal sealed record FrameRules(
+    float X, float Y, float Size, float LineHeight, float MaxWidth, float CutoutX, float CutoutTop, float CutoutGap);
+
+/// <summary>The coloured card frames and where words go on them. Positions are in frame units.</summary>
+/// <param name="Width">The frame image's width in frame units.</param>
+/// <param name="Height">The frame image's height in frame units.</param>
+/// <param name="TextColor">The colour of words on a frame.</param>
+/// <param name="DamagedColor">A creature's defense after damage.</param>
+/// <param name="BoostedColor">A creature's defense after a bonus.</param>
+/// <param name="SpentTint">Multiplies a sleeping card's colours.</param>
+/// <param name="DimmedTint">Multiplies the colours of a card that cannot be cast.</param>
+/// <param name="Frames">The frame image file for each colour name.</param>
+/// <param name="Name">The card's name.</param>
+/// <param name="Cost">The cost, centred in its circle.</param>
+/// <param name="Type">The type line.</param>
+/// <param name="Rules">The rules text.</param>
+/// <param name="Stats">The attack and defense, centred.</param>
+internal sealed record CardFrameSettings(
+    float Width,
+    float Height,
+    Color TextColor,
+    Color DamagedColor,
+    Color BoostedColor,
+    Color SpentTint,
+    Color DimmedTint,
+    Dictionary<string, string> Frames,
+    FrameLine Name,
+    FrameLine Cost,
+    FrameLine Type,
+    FrameRules Rules,
+    FrameLine Stats);

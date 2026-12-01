@@ -13,6 +13,8 @@ A running, human-readable story of how the game gets built: what we decided, wha
 | 005 | 2026-12-01 | [A Game folder in AppData](005-a-game-folder.md) | The files that set up the game as a whole move into `AppData/Game/`. |
 | 006 | 2026-12-01 | [A dark board with off-white cards](006-dark-board.md) | The board and card colours trade places. |
 | 007 | 2026-12-01 | [A livelier hand](007-a-livelier-hand.md) | The opponent's hand goes, cards peek and rise, and a dragged card floats. |
+| 008 | 2026-12-01 | [Colored cards](008-colored-cards.md) | Cards get a color, and the Rats are drawn on the Purple frame. |
+| 009 | 2026-12-01 | [Tamora the rogue](009-tamora.md) | Tamora gains an actor record, portrait, and two full-body views. |
 
 > Add a new row at the bottom of this table whenever you add a chapter.
 

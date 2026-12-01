@@ -21,6 +21,10 @@ internal sealed class GameBoardScene : IScene
     private readonly BoardSettings _settings;
     private readonly UiFont _font;
     private readonly UiFont _cardFont;
+    private readonly CardFrameSettings _frames;
+
+    // How far down a line of text its baseline falls, as a part of the text size.
+    private const float BaselineFraction = 0.8f;
     private readonly SpriteBatch _sprites;
     private readonly Texture2D _pixel;
     private readonly RoundedShapes _rounded;
@@ -60,6 +64,7 @@ internal sealed class GameBoardScene : IScene
         _settings = data.Load<BoardSettings>("GameBoard/GameBoard.json");
         _font = new UiFont(device, data, _settings.Font);
         _cardFont = new UiFont(device, data, _settings.CardFont);
+        _frames = data.Load<CardFrameSettings>(_settings.CardFrames);
         _sprites = new SpriteBatch(device);
         _pixel = new Texture2D(device, 1, 1);
         _pixel.SetData([Color.White]);
@@ -654,6 +659,12 @@ internal sealed class GameBoardScene : IScene
     private void DrawCard(Rectangle bounds, CardDefinition card, int defense, Color face,
         bool ready = false, bool selected = false)
     {
+        if (card.Color is not null)
+        {
+            DrawFramedCard(bounds, card, defense, face, ready, selected);
+            return;
+        }
+
         CardColors colors = _settings.Colors.Card;
         CardStyle style = Style.Card;
         BoardText text = _settings.Text;
@@ -716,6 +727,121 @@ internal sealed class GameBoardScene : IScene
         void Line(string words, int top, int size, Color color) =>
             _cardFont.DrawLeft(_sprites, words, new Vector2(left, top), size, color, width);
     }
+
+    /// <summary>
+    /// Draws a coloured card: its frame image, then its name, cost, type, rules text and numbers where the
+    /// frame file says.
+    /// </summary>
+    /// <param name="bounds">Where to draw the card.</param>
+    /// <param name="card">The card to draw; its colour picks the frame.</param>
+    /// <param name="defense">The defense left after any damage.</param>
+    /// <param name="face">The plain card colour that marks a sleeping or uncastable card.</param>
+    /// <param name="ready">True for a creature that can attack this turn.</param>
+    /// <param name="selected">True for the card being dragged.</param>
+    /// <exception cref="InvalidDataException">The card's colour has no frame.</exception>
+    private void DrawFramedCard(Rectangle bounds, CardDefinition card, int defense, Color face,
+        bool ready, bool selected)
+    {
+        CardFrameSettings frame = _frames;
+        CardColors colors = _settings.Colors.Card;
+        if (!frame.Frames.TryGetValue(card.Color!, out string? image))
+        {
+            throw new InvalidDataException(
+                $"Card \"{card.Id}\" has the color \"{card.Color}\", but {_settings.CardFrames} has no frame for it.");
+        }
+
+        Color tint = face == colors.Dimmed ? frame.DimmedTint : face == colors.Spent ? frame.SpentTint : Color.White;
+        _sprites.Draw(_data.LoadTexture(_device, image), bounds, tint);
+        if (selected || ready)
+            _rounded.Outline(_sprites, bounds, Style.Corners.Card, Style.Borders.Card, selected ? colors.Selected : colors.Ready);
+
+        float scale = bounds.Width / frame.Width;
+        Color ink = Multiply(frame.TextColor, tint);
+        bool spell = card.Type == CardType.Spell;
+
+        // Frame positions are baselines, as in an SVG; the font draws from the top of the line.
+        Vector2 Top(float x, float baseline, float size) =>
+            new(bounds.X + x * scale, bounds.Y + (baseline - size * BaselineFraction) * scale);
+
+        FrameLine name = frame.Name;
+        _cardFont.DrawLeft(_sprites, card.Name, Top(name.X, name.Y, name.Size), name.Size * scale, ink,
+            name.MaxWidth * scale);
+
+        FrameLine cost = frame.Cost;
+        _cardFont.DrawCentred(_sprites, $"{card.Cost}",
+            Top(cost.X, cost.Y, cost.Size) + new Vector2(0, cost.Size * scale * 0.5f), cost.Size * scale, ink);
+
+        FrameLine type = frame.Type;
+        string kind = spell ? "SPELL" : card.Subtype is { } subtype ? $"CREATURE - {subtype.ToUpperInvariant()}" : "CREATURE";
+        _cardFont.DrawLeft(_sprites, kind, Top(type.X, type.Y, type.Size), type.Size * scale, ink, type.MaxWidth * scale);
+
+        if (spell)
+        {
+            BoardText text = _settings.Text;
+            string summary = card.Damage > 0
+                ? Fill(text.DamageSummary, ("damage", card.Damage))
+                : Fill(text.BonusSummary, ("bonus", card.DefenseBonus));
+            FrameRules rules = frame.Rules;
+            int row = 0;
+            foreach (string line in WrapRules(summary, rules))
+            {
+                _cardFont.DrawLeft(_sprites, line,
+                    Top(rules.X, rules.Y + row * rules.LineHeight, rules.Size), rules.Size * scale, ink);
+                row++;
+            }
+        }
+        else
+        {
+            FrameLine stats = frame.Stats;
+            string attack = Fill(_settings.Text.Stats, ("attack", card.Attack));
+            float size = stats.Size * scale;
+            float total = _cardFont.Width(attack, size) + _cardFont.Width($"{defense}", size);
+            Vector2 start = Top(stats.X, stats.Y, stats.Size) - new Vector2(total / 2, 0);
+            _cardFont.DrawLeft(_sprites, attack, start, size, ink);
+            Color number = defense < card.Defense ? frame.DamagedColor
+                : defense > card.Defense ? frame.BoostedColor : frame.TextColor;
+            _cardFont.DrawLeft(_sprites, $"{defense}", start + new Vector2(_cardFont.Width(attack, size), 0), size,
+                Multiply(number, tint));
+        }
+    }
+
+    /// <summary>
+    /// Breaks rules text into lines, keeping the lines that reach the frame's lower right notch short of it.
+    /// </summary>
+    /// <param name="text">The rules text.</param>
+    /// <param name="rules">Where the text goes.</param>
+    /// <returns>The lines, in frame units.</returns>
+    private List<string> WrapRules(string text, FrameRules rules)
+    {
+        List<string> lines = [];
+        string current = "";
+        foreach (string word in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            string tryLine = current.Length == 0 ? word : $"{current} {word}";
+            float baseline = rules.Y + lines.Count * rules.LineHeight;
+            // A line whose lower edge dips into the notch must end before it.
+            float room = baseline + rules.LineHeight * 0.3f > rules.CutoutTop
+                ? rules.CutoutX - rules.CutoutGap - rules.X
+                : rules.MaxWidth;
+            if (current.Length > 0 && _cardFont.Width(tryLine, rules.Size) > room)
+            {
+                lines.Add(current);
+                current = word;
+            }
+            else
+            {
+                current = tryLine;
+            }
+        }
+
+        if (current.Length > 0)
+            lines.Add(current);
+        return lines;
+    }
+
+    /// <summary>Multiplies one colour by another, as a sprite tint does.</summary>
+    private static Color Multiply(Color color, Color tint) => new(
+        color.R * tint.R / 255, color.G * tint.G / 255, color.B * tint.B / 255, color.A * tint.A / 255);
 
     /// <summary>Draws the end of game overlay and its button.</summary>
     /// <param name="winner">The side that won.</param>

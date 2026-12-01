@@ -1,6 +1,7 @@
 {
   "font": "Game/Fonts/UiFont.json",
   "cardFont": "Game/Fonts/CardFont.json",
+  "cardFrames": "Card/Frames.json",
   "designWidth": 1280,
   "designHeight": 720,
   "colors": {

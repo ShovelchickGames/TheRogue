@@ -139,10 +139,14 @@ internal sealed record CampaignRules(CampaignStep AfterWin, CampaignStep AfterLo
 /// The defense a spell adds to one of the caster's creatures until the caster's next turn.
 /// </param>
 /// <param name="Effect">The file describing a spell's animation, if it has one.</param>
+/// <param name="Color">
+/// The card's colour, naming a frame in Card/Frames.json. A card with no colour keeps the plain look.
+/// </param>
+/// <param name="Subtype">The kind of creature, shown after its type on a coloured card.</param>
 internal sealed record CardDefinition(
     string Id, string Name, int Cost, int Attack = 0, int Defense = 0,
     CardType Type = CardType.Creature, int Damage = 0, int DefenseBonus = 0,
-    string? Effect = null)
+    string? Effect = null, string? Color = null, string? Subtype = null)
 {
     /// <summary>Checks that the card has the numbers its type uses, and no others.</summary>
     /// <param name="file">The file naming the card, used in the error message.</param>
