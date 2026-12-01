@@ -2,7 +2,7 @@
 
 The files here define the game. The code in the rest of `src/` is the engine that reads them.
 
-The folder is copied beside the executable on every build. Publishing zips it into `AppData.pak` beside the executable, and the game unpacks that the first time it runs; later runs leave the folder as it is. Delete the whole folder to get the originals, or an updated game's data. A missing or misspelled setting stops the game with an error box that names the file, and the line where it can.
+The folder is copied beside the executable on every build. Publishing zips it into `AppData.pak` beside the executable, shrinking the images `Pak.json` names, and the game unpacks that the first time it runs; later runs leave the folder as it is. Delete the whole folder to get the packed files back, or an updated game's data. A missing or misspelled setting stops the game with an error box that names the file, and the line where it can.
 
 | File or folder | What it defines |
 | --- | --- |
@@ -11,6 +11,7 @@ The folder is copied beside the executable on every build. Publishing zips it in
 | `Mob/` | Mobs, one folder each with a data file, portrait and front view. Those listed in `Match.json` (the Rats and Zombies) are fought. The rest are dormant: their decks are empty and they have no `behavior`, so give them both before listing one. |
 | `Game.json` | Window title, starting size and the smallest size it can be resized to. |
 | `Rules/Rules.json` | The numbers and choices that make up the card battle rules. |
+| `Pak.json` | Which images publishing shrinks in `AppData.pak`, and to what size. The files here stay at full size. Left out of the pack. |
 | `Match.json` | The player's side and the opponents in the order they are fought, with each side's portrait, cards and deck. |
 | `Effects/<Name>/` | Spell animations use `<Name>.json` for timing and visuals. Fireball uses sprites generated from `Fireball/FireballArt.json` by `tools/make-effect-art.ps1`. Zap and Lightning Bolt use electrical arcs drawn by the game. |
 | `Set/` | Sets of cards, one file each. `TheWizard.json` has 100 cards, listed as 10 rats, 10 zombies, 40 wizard and 40 knight cards. Decks are in the character and mob files. |

@@ -7,6 +7,7 @@ A running, human-readable story of how the game gets built: what we decided, wha
 | # | Date | Chapter | Summary |
 | --- | --- | --- | --- |
 | 001 | 2026-12-01 | [Setting up from The Wizard](001-setup.md) | The Wizard's engine and content come across under the new name. |
+| 002 | 2026-12-01 | [Smaller portraits in the pack](002-smaller-portraits.md) | Publishing shrinks the portraits to 512 pixels, taking about 46 MB off the pack. |
 
 > Add a new row at the bottom of this table whenever you add a chapter.
 

@@ -58,7 +58,7 @@ These games form a series that builds toward a complex card/RPG. *The Knight*, a
 ### Repository layout
 
 - Repo-wide files sit at the root: `global.json`, `nuget.config`, `.config/dotnet-tools.json`, `.gitignore` and the `.slnx` solution.
-- The game project sits directly in `src/` (no per-project subfolder), and `tests/` holds the test projects, and `tools/` holds scripts that generate assets.
+- The game project sits directly in `src/` (no per-project subfolder), and `tests/` holds the test projects, and `tools/` holds scripts that generate assets and the programs publishing runs.
 - `docs/` holds what people read, including `lore/` and `making-of/`.
 - Screens are `IScene` classes in `src/Scenes/`. `src/Data/` loads `AppData`.
 
@@ -78,7 +78,7 @@ The game is defined by [`src/AppData/`](src/AppData/README.md); the source code 
 - Files used across the whole game sit at the top level (`Game.json`, `Input.json`). Each screen has its own folder with its settings and images (`SGIntro/`, `TitleScreen/`).
 - Heroes, villains and other named characters go in `Actor/<Name>/`. Monsters go in `Mob/<Type>/`.
 - List new files and folders in `src/AppData/README.md`.
-- Publishing makes a self-contained executable and `AppData.pak`, a zip of `AppData/`, beside it. `AppData/` is not embedded in the executable.
+- Publishing makes a self-contained executable and `AppData.pak`, a zip of `AppData/`, beside it. `AppData/` keeps art at full size; `tools/PakImages` shrinks the images that `AppData/Pak.json` names in the packed copy only. `AppData/` is not embedded in the executable.
 - The first time it runs, a published game unpacks `AppData.pak` to `AppData/` beside itself; it reads that folder and never writes to it again.
 
 ### Naming
