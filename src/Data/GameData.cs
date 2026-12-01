@@ -177,6 +177,68 @@ internal sealed class GameData(string root) : IDisposable
         return texture;
     }
 
+    /// <summary>
+    /// Loads an image with smaller copies of itself (mipmaps), so that it stays clean when it is drawn much
+    /// smaller than it is, as a card frame is.
+    /// </summary>
+    /// <param name="device">The graphics device to load it on.</param>
+    /// <param name="file">The path inside AppData.</param>
+    /// <returns>The texture, which this loader disposes.</returns>
+    /// <exception cref="InvalidDataException">The file is not an image the game can read.</exception>
+    public Texture2D LoadMippedTexture(GraphicsDevice device, string file)
+    {
+        string key = $"{file}|mipmaps";
+        if (_textures.TryGetValue(key, out Texture2D? mipped))
+            return mipped;
+
+        Texture2D source = LoadTexture(device, file);
+        mipped = new Texture2D(device, source.Width, source.Height, mipmap: true, SurfaceFormat.Color);
+        int width = source.Width;
+        int height = source.Height;
+        var level = new Color[width * height];
+        source.GetData(level);
+        for (int i = 0; ; i++)
+        {
+            mipped.SetData(i, null, level, 0, width * height);
+            if (width == 1 && height == 1)
+                break;
+
+            // Each pixel of the next level is the average of up to four above it. The colours are premultiplied.
+            int smallWidth = Math.Max(1, width / 2);
+            int smallHeight = Math.Max(1, height / 2);
+            var smaller = new Color[smallWidth * smallHeight];
+            for (int y = 0; y < smallHeight; y++)
+            {
+                for (int x = 0; x < smallWidth; x++)
+                {
+                    int r = 0, g = 0, b = 0, a = 0, n = 0;
+                    for (int dy = 0; dy < 2 && y * 2 + dy < height; dy++)
+                    {
+                        for (int dx = 0; dx < 2 && x * 2 + dx < width; dx++)
+                        {
+                            Color c = level[(y * 2 + dy) * width + x * 2 + dx];
+                            r += c.R;
+                            g += c.G;
+                            b += c.B;
+                            a += c.A;
+                            n++;
+                        }
+                    }
+
+                    smaller[y * smallWidth + x] = new Color((byte)((r + n / 2) / n), (byte)((g + n / 2) / n),
+                        (byte)((b + n / 2) / n), (byte)((a + n / 2) / n));
+                }
+            }
+
+            level = smaller;
+            width = smallWidth;
+            height = smallHeight;
+        }
+
+        _textures.Add(key, mipped);
+        return mipped;
+    }
+
     /// <summary>Loads or reuses a WAV sound effect owned by this loader.</summary>
     /// <param name="file">The path inside AppData.</param>
     /// <returns>The loaded sound, or null if there is no audio device.</returns>

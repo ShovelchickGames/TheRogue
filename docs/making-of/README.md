@@ -18,6 +18,7 @@ A running, human-readable story of how the game gets built: what we decided, wha
 | 010 | 2026-12-01 | [A smaller End Turn button](010-a-smaller-end-turn-button.md) | A ">" button frees room for bigger card slots. |
 | 011 | 2026-12-01 | [Mobs own their cards](011-mobs-own-their-cards.md) | Mobs hold their own cards in their files, and the Zombies become Purple. |
 | 012 | 2026-12-01 | [Alpha00, instants and the stack](012-alpha00-and-instants.md) | A 150-card set in three colors, instants on a stack, and rebuilt hero decks. |
+| 013 | 2026-12-01 | [A bigger hovered card, and no status line](013-hover-and-no-status-line.md) | A hovered card grows to 200%, and the line at the top of the board is gone. |
 
 > Add a new row at the bottom of this table whenever you add a chapter.
 

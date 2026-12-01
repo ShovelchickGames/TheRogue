@@ -44,7 +44,6 @@ internal sealed class GameBoardScene : IScene
     private Point _pointer;
     // For each slot, how far its sleep icon has faded in, and how long it has been showing.
     private readonly Dictionary<(Side Side, int Slot), (float Level, float Age)> _sleepers = [];
-    private string? _notice;
     private AttackResult? _attack;
     private SpellResult? _spell;
     private SpellAnimation? _animation;
@@ -103,7 +102,6 @@ internal sealed class GameBoardScene : IScene
         _animation = null;
         _struck = null;
         _dragged = null;
-        _notice = null;
         _attack = null;
         _spell = null;
         _wait = TimeSpan.Zero;
@@ -178,7 +176,6 @@ internal sealed class GameBoardScene : IScene
         {
             _attack = null;
             _spell = null;
-            _notice = null;
             _wait = TimeSpan.Zero;
             _match.BeginBattle();
             return;
@@ -187,26 +184,15 @@ internal sealed class GameBoardScene : IScene
         if (HandCardAt(_pointer) is not { } i)
             return;
 
-        // What is on screen about the opponent's move stays until a card is picked.
-        _notice = null;
-        CardDefinition card = player.Hand[i];
         if (CanDrag(i))
         {
             _attack = null;
             _spell = null;
             _dragged = i;
             _afloat = 0;
-            _grab = _pointer - HandBounds(i, player.Hand.Count).Location;
-        }
-        else if (card.Type != CardType.Instant && PlayersMove)
-        {
-            _attack = null;
-            _spell = null;
-            _notice = card.Cost > player.Mana
-                ? Fill(_settings.Text.TooExpensive, ("card", card.Name), ("cost", card.Cost))
-                : card.IsSpell
-                    ? Fill(card.Damage > 0 ? _settings.Text.NoTarget : _settings.Text.NoAlly, ("card", card.Name))
-                : _settings.Text.BoardFull;
+            // A raised card is larger than the dragged one, so the grip is kept in proportion.
+            Rectangle held = HandBounds(i, player.Hand.Count);
+            _grab = ((_pointer - held.Location).ToVector2() * Layout.HandCardWidth / held.Width).ToPoint();
         }
     }
 
@@ -467,60 +453,15 @@ internal sealed class GameBoardScene : IScene
         DrawHand();
         DrawSleepers();
 
-        Text(Message(), new Vector2(_settings.DesignWidth / 2, Layout.MessageY), Style.MessageTextSize, colors.Text);
         DrawEndTurn();
         DrawStack();
+        DrawHovered();
         DrawDragged();
         _animation?.Draw(_sprites, _pixel);
         if (_match.Winner is { } winner)
             DrawResult(winner);
 
         _sprites.End();
-    }
-
-    /// <summary>Chooses the line shown above the opponent's slots.</summary>
-    /// <returns>The latest attack, whose turn it is, or what the player can do.</returns>
-    private string Message()
-    {
-        BoardText text = _settings.Text;
-        if (_attack is { } attack)
-        {
-            string template = attack.Blocker is null ? text.DirectHit
-                : attack.BlockerDestroyed ? text.Destroys
-                : text.Blocks;
-            return Fill(template, ("card", attack.Card.Name), ("damage", attack.Card.Attack),
-                ("blocker", attack.Blocker?.Name ?? ""));
-        }
-
-        // The result is told once the spell has landed.
-        if (_spell is { } spell && _animation is not { Impacted: false })
-        {
-            CardDefinition card = spell.Spell;
-            string template = spell.Fizzled ? text.SpellFizzles
-                : card.Heal > 0 ? text.SpellHeals
-                : card.Draw > 0 ? text.SpellDraws
-                : card.Mana > 0 ? text.SpellMana
-                : card.Damage == 0 ? text.SpellShields
-                : spell.Destroyed ? text.SpellDestroys
-                : text.SpellHits;
-            return Fill(template, ("card", card.Name), ("damage", card.Damage), ("bonus", card.DefenseBonus),
-                ("heal", card.Heal), ("draw", card.Draw), ("mana", card.Mana), ("target", spell.Target?.Name ?? ""));
-        }
-
-        if (_match.Current == Side.Opponent)
-            return Fill(text.OpponentTurn, ("opponent", _sides[Side.Opponent].Character.Name));
-        if (_notice is not null)
-            return _notice;
-        if (_dragged is { } hand && PlayersMove)
-        {
-            CardDefinition chosen = _match[Side.Player].Hand[hand];
-            string prompt = !chosen.IsSpell ? text.ChooseSlot
-                : chosen.Damage > 0 ? text.ChooseTarget
-                : text.ChooseAlly;
-            return Fill(prompt, ("card", chosen.Name));
-        }
-
-        return text.YourTurn;
     }
 
     /// <summary>Draws one side's portrait, name, life, mana and pile sizes.</summary>
@@ -624,11 +565,17 @@ internal sealed class GameBoardScene : IScene
                 DrawHandCard(i, HandBounds(i, count));
         }
 
-        if (_hovered is { } over && over < count)
-        {
-            Glow(HandBounds(over, count), Style.Corners.Card);
-            DrawHandCard(over, HandBounds(over, count));
-        }
+    }
+
+    /// <summary>Draws the card under the pointer last, so it lies over everything else on the board.</summary>
+    private void DrawHovered()
+    {
+        int count = _match[Side.Player].Hand.Count;
+        if (_hovered is not { } over || over >= count)
+            return;
+
+        Glow(HandBounds(over, count), Style.Corners.Card);
+        DrawHandCard(over, HandBounds(over, count));
     }
 
     /// <summary>Draws one card of the player's hand.</summary>
@@ -867,7 +814,7 @@ internal sealed class GameBoardScene : IScene
         }
 
         Color tint = face == colors.Dimmed ? frame.DimmedTint : face == colors.Spent ? frame.SpentTint : Color.White;
-        _sprites.Draw(_data.LoadTexture(_device, image), bounds, tint);
+        _sprites.Draw(_data.LoadMippedTexture(_device, image), bounds, tint);
         if (selected || ready)
             _rounded.Outline(_sprites, bounds, Style.Corners.Card, Style.Borders.Card, selected ? colors.Selected : colors.Ready);
 
@@ -1100,6 +1047,18 @@ internal sealed class GameBoardScene : IScene
         int resting = Visible().Bottom - (int)MathF.Round(Layout.HandCardHeight * Layout.HandShownFraction);
         float up = index < _raise.Count ? MathHelper.SmoothStep(0, 1, _raise[index]) : 0;
         raised.Y = (int)MathF.Round(MathHelper.Lerp(resting, raised.Y, up));
+
+        // A card that rises also grows, from its bottom edge, and stays inside the window.
+        float grow = MathHelper.Lerp(1, Layout.HandHoverScale, up);
+        if (grow > 1)
+        {
+            Rectangle view = Visible();
+            int width = (int)MathF.Round(raised.Width * grow);
+            int height = (int)MathF.Round(raised.Height * grow);
+            int x = Math.Clamp(raised.Center.X - width / 2, view.Left, Math.Max(view.Left, view.Right - width));
+            raised = new Rectangle(x, raised.Bottom - height, width, height);
+        }
+
         return raised;
     }
 
@@ -1208,6 +1167,8 @@ internal sealed class GameBoardScene : IScene
     /// <inheritdoc/>
     public void Dispose()
     {
+        _font.Dispose();
+        _cardFont.Dispose();
         _sprites.Dispose();
         _pixel.Dispose();
         _rounded.Dispose();

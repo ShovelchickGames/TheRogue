@@ -195,7 +195,6 @@ internal sealed record FloatStyle(
     int ShadowOffsetY, int ShadowSpread, float ShadowOpacityFraction);
 
 /// <summary>Text sizes, borders and spacing on the board, in design pixels.</summary>
-/// <param name="MessageTextSize">The line above the opponent's slots.</param>
 /// <param name="DividerThickness">The line between the two halves.</param>
 /// <param name="Panel">The name, life and pile lines beside each portrait.</param>
 /// <param name="Borders">Border thicknesses.</param>
@@ -209,7 +208,6 @@ internal sealed record FloatStyle(
 /// <param name="EndTurn">The round End Turn button and its light.</param>
 /// <param name="Stack">The instants waiting to resolve.</param>
 internal sealed record BoardStyle(
-    int MessageTextSize,
     int DividerThickness,
     PanelStyle Panel,
     BorderStyle Borders,
@@ -516,13 +514,13 @@ internal sealed record CardColors(
 /// <param name="PlayerSlotsY">The top of the player's slots.</param>
 /// <param name="HandShownFraction">How much of a card in hand shows at the window's lower edge.</param>
 /// <param name="HandRaisedMargin">The space under a card raised to be read.</param>
+/// <param name="HandHoverScale">How many times larger a card in hand grows while it is raised.</param>
 /// <param name="HandCardWidth">The width of a card in hand.</param>
 /// <param name="HandCardHeight">The height of a card in hand.</param>
 /// <param name="HandGap">The space between cards in a hand.</param>
 /// <param name="HandMaxWidth">The width past which cards in a hand overlap.</param>
 /// <param name="OpponentCastX">Where the opponent's spells leave from, across.</param>
 /// <param name="OpponentCastY">Where the opponent's spells leave from, down.</param>
-/// <param name="MessageY">The centre of the message line.</param>
 /// <param name="SidePanelX">The left of the portraits' column.</param>
 /// <param name="SidePanelWidth">The width of that column.</param>
 /// <param name="PortraitSize">The width and height of a portrait.</param>
@@ -537,13 +535,13 @@ internal sealed record BoardLayout(
     int PlayerSlotsY,
     float HandShownFraction,
     int HandRaisedMargin,
+    float HandHoverScale,
     int HandCardWidth,
     int HandCardHeight,
     int HandGap,
     int HandMaxWidth,
     int OpponentCastX,
     int OpponentCastY,
-    int MessageY,
     int SidePanelX,
     int SidePanelWidth,
     int PortraitSize,
@@ -578,21 +576,6 @@ internal sealed record BoardTiming(
 /// <param name="EndTurn">The End Turn button, its two lines split by a line break.</param>
 /// <param name="PlayAgain">The Play Again button.</param>
 /// <param name="NextBattle">The button after a win with another opponent waiting.</param>
-/// <param name="YourTurn">The prompt on the player's turn.</param>
-/// <param name="ChooseSlot">The prompt while dragging a creature.</param>
-/// <param name="TooExpensive">Why a costly card cannot be cast.</param>
-/// <param name="BoardFull">Why no card can be cast on a full board.</param>
-/// <param name="OpponentTurn">Shown during the computer's turn.</param>
-/// <param name="DirectHit">An attack on a side's life.</param>
-/// <param name="Destroys">An attack that destroys its blocker.</param>
-/// <param name="Blocks">An attack its blocker survives.</param>
-/// <param name="ChooseTarget">The prompt while dragging a spell.</param>
-/// <param name="NoTarget">Why a spell cannot be cast with no enemy creature.</param>
-/// <param name="SpellHits">A spell its target survives.</param>
-/// <param name="SpellDestroys">A spell that destroys its target.</param>
-/// <param name="ChooseAlly">The prompt while dragging a defensive spell.</param>
-/// <param name="NoAlly">Why a defensive spell cannot be cast with no creature of one's own.</param>
-/// <param name="SpellShields">A defensive spell, once cast.</param>
 /// <param name="CreatureType">A creature card's type line.</param>
 /// <param name="SpellType">A spell card's type line.</param>
 /// <param name="Stats">A creature's attack, written before its defense.</param>
@@ -612,21 +595,6 @@ internal sealed record BoardText(
     string EndTurn,
     string PlayAgain,
     string NextBattle,
-    string YourTurn,
-    string ChooseSlot,
-    string TooExpensive,
-    string BoardFull,
-    string OpponentTurn,
-    string DirectHit,
-    string Destroys,
-    string Blocks,
-    string ChooseTarget,
-    string NoTarget,
-    string SpellHits,
-    string SpellDestroys,
-    string ChooseAlly,
-    string NoAlly,
-    string SpellShields,
     string CreatureType,
     string SpellType,
     string Stats,
@@ -640,10 +608,6 @@ internal sealed record BoardText(
     string HealSummary,
     string DrawSummary,
     string ManaSummary,
-    string SpellHeals,
-    string SpellDraws,
-    string SpellMana,
-    string SpellFizzles,
     string FrameCreature,
     string FrameSorcery,
     string FrameInstant);
