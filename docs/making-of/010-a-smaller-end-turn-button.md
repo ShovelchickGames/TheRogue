@@ -1,7 +1,7 @@
 # 010: A smaller End Turn button
 
 - **Date:** 2026-12-01
-- **Status:** In progress
+- **Status:** Done
 - **Area:** rendering, content
 
 ## The goal

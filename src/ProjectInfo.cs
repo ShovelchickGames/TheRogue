@@ -6,7 +6,7 @@
 // Licensed under the Apache 2.0 license.
 // =============================================================================
 
-// v0.0.0.0 *December 1, 2026
+// v1.0.0.0 *December 1, 2026
 
 namespace TheRogue;
 

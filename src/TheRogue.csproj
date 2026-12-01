@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RollForward>Major</RollForward>
     <AssemblyName>TheRogue</AssemblyName>
-    <Version>0.0.0.0</Version>
+    <Version>1.0.0.0</Version>
     <RootNamespace>TheRogue</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <PublishReadyToRun>false</PublishReadyToRun>

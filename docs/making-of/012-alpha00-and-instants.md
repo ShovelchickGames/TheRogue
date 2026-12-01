@@ -1,7 +1,7 @@
 # 012: Alpha00, instants and the stack
 
 - **Date:** 2026-12-01
-- **Status:** In progress
+- **Status:** Done
 - **Area:** gameplay, content
 
 ## The goal

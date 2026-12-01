@@ -65,7 +65,7 @@ These games form a series that builds toward a complex card/RPG. *The Knight*, a
 ### Startup
 
 - A game starts with the Shovelchick Games intro (`Game/SGIntro/`), then the Dungine splash (`Dungine/`), then its title screen. `Game/Flow.json` lists this order.
-- The intros and the title screen show in a window of a fixed size that cannot be resized (`Game/Game.json`; 1000×700 here). It becomes resizable when play begins.
+- The intros and the title screen show in a window of a fixed size that cannot be resized (`Game/Game.json`; 1000×700 here). It becomes resizable when play begins, and opens at 1200×700 here.
 - Either intro can be skipped with a click or the skip keys and buttons in `Game/Input.json`.
 - The Dungine splash is `DungineIntroScene`, played inside the game window from `Dungine/Dungine.json`: JPEG frames in a ZIP and a WAV soundtrack, extracted from `Dungine-Intro.mp4`. The MP4 stays in the repository but is left out of `AppData.pak`. Its sound pauses while the window is in the background.
 
@@ -88,9 +88,12 @@ The game is defined by [`src/AppData/`](src/AppData/README.md); the source code 
 - JSON property names are camelCase. Colours are `#RRGGBB`, times are in seconds and names ending in `Fraction` are parts of 1.
 - A character or mob folder holds a data file with the folder's name (`Mob/Rats/Rats.json`) and images named `<Name>-<View>.png` (`SirRoderick-Portrait.png`; views so far are `Portrait`, `FrontView` and `SideView`).
 - A mob owns its cards: they are listed under `cards` in its own data file, next to its `deck` (`Mob/Rats/Rats.json`). They join the library with the sets in `Set/`, and a card id must be unique across all of them. Sets in `Set/` are for cards that no one mob owns.
+- A card can name a `color` in its JSON. A coloured card is drawn on that colour's frame (`Card/Frames/<Colour>.png`), with its words placed by `Card/Frames.json`; a card with no colour keeps the plain look.
+- Card types are creatures, sorceries (`"Spell"`) and instants (`"Instant"`). An instant can be cast at any time and goes on a stack that resolves newest first. A spell has exactly one effect: `damage`, `defenseBonus`, `heal`, `draw` or `mana`.
 - Data files are PascalCase, named after the screen or thing they describe (`Game.json`, `TitleScreen.json`, `TitleScreenArt.json`, `SirRoderick.json`). Match the case exactly in code, because macOS and Linux file systems can be case-sensitive.
 - The hero of *The Knight* is Sir Roderick. Always spell it "Sir Roderick".
 - Mordenhalden's former apprentice is spelled "Shagobeth".
+- The version lives in `src/TheRogue.csproj`, `src/app.manifest` and `src/ProjectInfo.cs`; change all three together.
 
 ### Making-of journal
 
