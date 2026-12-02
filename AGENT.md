@@ -11,7 +11,7 @@ Read this master file first, then the relevant specialist before acting. Special
 | Task | Specialist |
 | --- | --- |
 | Requirements, design, architecture, implementation planning | [Dotnet-CSharp-ArchitectureAndImplementationPlanning.agent.md](agents/Dotnet-CSharp-ArchitectureAndImplementationPlanning.agent.md) |
-| Implement features, fix defects, review code | [Dotnet-CSharp-Coding.agent.md](agents/Dotnet-CSharp-Coding.agent.agent.md) |
+| Implement features, fix defects, review code | [Dotnet-CSharp-Coding.agent.md](agents/Dotnet-CSharp-Coding.agent.md) |
 | Write tests, diagnose failures, debug | [Dotnet-CSharp-TestsAndDebugging.agent.md](agents/Dotnet-CSharp-TestsAndDebugging.agent.md) |
 | Whitespace, formatting and style-only work | [Dotnet-CSharp-CodeFormatting.agent.md](agents/Dotnet-CSharp-CodeFormatting.agent.md) |
 | Add or update C# XML comments | [Dotnet-CSharp-XmlDocumentation.agent.md](agents/Dotnet-CSharp-XmlDocumentation.agent.md) |
@@ -26,7 +26,7 @@ The root README specialist owns only the repository-root `README.md`; use the Te
 
 ## MonoGame framework routing
 
-For projects using MonoGame, load the relevant general specialist for the task and [Agent-MonoGame-Core.md](agents/Agent-MonoGame-Core.md) for framework-wide context. Load only the additional MonoGame modules needed for the requested work. MonoGame modules supply framework-specific rules within the selected general specialist’s scope. When multiple modules are loaded, apply each rule from its owning module; do not repeat discovery or verification solely because another module is active.
+For projects using MonoGame, load the relevant general specialist for the task and [MonoGame-Core.agent.md](agents/MonoGame-Core.agent.md) for framework-wide context. Load only the additional MonoGame modules needed for the requested work. MonoGame modules supply framework-specific rules within the selected general specialist’s scope. When multiple modules are loaded, apply each rule from its owning module; do not repeat discovery or verification solely because another module is active.
 
 | MonoGame concern | Specialist |
 | --- | --- |
@@ -46,6 +46,63 @@ Develop and maintain the setting of a game.
 | Type of worldbuilding | Specialist |
 | --- | --- |
 | General | [ShovelchickGames-Worldbuilding.agent.md](agents/ShovelchickGames-Worldbuilding.agent.md) |
+
+## Making-of journal
+
+This project keeps a human-readable development journal in [`docs/making-of/`](docs/making-of/README.md). When your work changes the game (features, setup, tooling, notable decisions or problems), add a numbered chapter there using the template and conventions in that README, put images or attachments in `docs/making-of/assets/<chapter>/`, and add the chapter to the index table. Do this as part of the task, not afterwards.
+
+## Series conventions
+
+These games form a series that builds toward a complex card/RPG. *The Knight*, a simple card game, is the first, *The Wizard* is the second, and *The Rogue*, this game, is the third. *The Rogue* builds on *The Wizard's* engine and art. Each game is its own MonoGame project in its own repository. Copy this section into each new game and update it there when a convention changes. When an earlier game's repository is available, treat it as read-only reference unless the owner asks for a change to it.
+
+### Repository layout
+
+- Repo-wide files sit at the root: `global.json`, `nuget.config`, `.config/dotnet-tools.json`, `.gitignore` and the `.slnx` solution.
+- The game project sits directly in `src/` (no per-project subfolder), and `tests/` holds the test projects, and `tools/` holds scripts that generate assets and the programs publishing runs.
+- `docs/` holds what people read, including `lore/` and `making-of/`.
+- Screens are `IScene` classes in `src/Scenes/`. `src/Data/` loads `AppData`.
+
+### Startup
+
+- A game starts with the Shovelchick Games intro (`Game/SGIntro/`), then the Dungine splash (`Dungine/`), then its title screen. `Game/Flow.json` lists this order.
+- The intros and the title screen show in a window of a fixed size that cannot be resized (`Game/Game.json`; 1000×700 here). It becomes resizable when play begins, and opens at 1200×700 here.
+- Either intro can be skipped with a click or the skip keys and buttons in `Game/Input.json`.
+- The Dungine splash is `DungineIntroScene`, played inside the game window from `Dungine/Dungine.json`: JPEG frames in a ZIP and a WAV soundtrack, extracted from `Dungine-Intro.mp4`. The MP4 stays in the repository but is left out of `AppData.pak`. Its sound pauses while the window is in the background.
+
+### AppData-first design
+
+The game is defined by [`src/AppData/`](src/AppData/README.md); the source code is the engine that makes it work.
+
+- Put configuration, rules, lists, tuning values, text, colours and images in `AppData/`, as JSON wherever the content is data. Keep source files for code and logic.
+- When adding a feature, define its data first and have the code read it. Do not hard-code values that change what the game is.
+- A missing or misspelled setting is an error that names the file.
+- Files that set up the game as a whole sit in `Game/` (`Game.json`, `Input.json`, `Flow.json`, `Pak.json`, `Fonts/`, `SGIntro/`, `TitleScreen/`). Other screens have their own folders with their settings and images (`Dungine/`, `GameBoard/`).
+- Heroes, villains and other named characters go in `Actor/<Name>/`. Monsters go in `Mob/<Type>/`.
+- List new files and folders in `src/AppData/README.md`.
+- Publishing makes a self-contained executable and `AppData.pak`, a zip of `AppData/`, beside it. `AppData/` keeps art at full size; `tools/PakImages` shrinks the images that `AppData/Game/Pak.json` names in the packed copy only. `AppData/` is not embedded in the executable.
+- The first time it runs, a published game unpacks `AppData.pak` to `AppData/` beside itself; it reads that folder and never writes to it again.
+
+### Naming
+
+- Folders are PascalCase.
+- JSON property names are camelCase. Colours are `#RRGGBB`, times are in seconds and names ending in `Fraction` are parts of 1.
+- A character or mob folder holds a data file with the folder's name (`Mob/Rats/Rats.json`) and images named `<Name>-<View>.png` (`SirRoderick-Portrait.png`; views so far are `Portrait`, `FrontView` and `SideView`).
+- A mob owns its cards: they are listed under `cards` in its own data file, next to its `deck` (`Mob/Rats/Rats.json`). They join the library with the sets in `Set/`, and a card id must be unique across all of them. Sets in `Set/` are for cards that no one mob owns.
+- A card can name a `color` in its JSON. A coloured card is drawn on that colour's frame (`Card/Frames/<Colour>.png`), with its words placed by `Card/Frames.json`; a card with no colour keeps the plain look.
+- Card types are creatures, sorceries (`"Spell"`) and instants (`"Instant"`). An instant can be cast at any time and goes on a stack that resolves newest first. A spell has exactly one effect: `damage`, `defenseBonus`, `heal`, `draw` or `mana`.
+- Data files are PascalCase, named after the screen or thing they describe (`Game.json`, `TitleScreen.json`, `TitleScreenArt.json`, `SirRoderick.json`). Match the case exactly in code, because macOS and Linux file systems can be case-sensitive.
+- The hero of *The Knight* is Sir Roderick. Always spell it "Sir Roderick".
+- Mordenhalden's former apprentice is spelled "Shagobeth".
+- The version lives in `src/TheRogue.csproj`, `src/app.manifest` and `src/ProjectInfo.cs`; change all three together.
+
+### Making-of journal
+
+- Follow [`docs/making-of/README.md`](docs/making-of/README.md): one numbered, dated chapter for each meaningful step, never renumbered, honest about what was verified.
+- End each game with a "What carries forward" chapter: the code, data formats, conventions and lessons the next game should take, and what it should leave behind.
+
+### Shared code
+
+Each game currently holds its own code. If a later game needs much of the same code (such as the scene system, the `AppData` loader or the studio intro), it may move into a common engine library in its own repository. Do that when a second game actually needs it, not before.
 
 ## Discover project context
 
